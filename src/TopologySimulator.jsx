@@ -236,7 +236,10 @@ function WinBox({ dev, env, actions }) {
     (dev.nat || dev.firewall) && { id: 'firewall', label: 'IP > Firewall' },
     dev.hotspot && { id: 'hotspot', label: 'IP > Hotspot' },
   ].filter(Boolean);
-  const [menu, setMenu] = useState(menus.find((m) => m.id === 'routes') ? 'routes' : menus[0]?.id);
+  const [rawMenu, setMenu] = useState(menus.find((m) => m.id === 'routes') ? 'routes' : menus[0]?.id);
+  const menu = menus.some((m) => m.id === rawMenu)
+    ? rawMenu
+    : menus.find((m) => m.id === 'routes')?.id || menus[0]?.id;
   const table = tables[dev.id] || [];
 
   const linkPeer = (port) => {
@@ -342,7 +345,21 @@ function WinBox({ dev, env, actions }) {
                 : `${(r.gws || [r.gw]).join(', ')} ${r.active ? `reachable ${r.iface}` : 'unreachable'}`;
             return {
               cls: r.unreachable ? 'text-[#1d4ed8]' : r.selected ? 'text-[#111]' : 'text-[#888]',
-              cells: [r.flags, r.dst, gw, r.distance, r.prefSrc || '', [r.comment, r.floating && 'flotante', r.checkGateway && 'check-gw', r.metric && `${phys.protocol === 'rip' ? 'saltos' : 'cost'} ${r.metric}`].filter(Boolean).join(' · ')],
+              cells: [
+                r.flags,
+                r.dst,
+                gw,
+                r.distance,
+                r.prefSrc || '',
+                [
+                  r.comment,
+                  r.floating && 'flotante',
+                  r.checkGateway && (phys.protocol === 'static' && phys.opts?.recursiveStatic ? 'check-gw recursivo (target-scope)' : 'check-gw'),
+                  r.metric && `${phys.protocol === 'rip' ? 'saltos' : 'cost'} ${r.metric}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              ],
             };
           })}
         />
@@ -632,19 +649,21 @@ function DevicePanel({ dev, env, actions, onCommand, onClose, imgOk }) {
 // Simulador principal
 // ---------------------------------------------------------------------------
 export default function TopologySimulator({ scenarioId, lessonId = '' }) {
-  const sc = getScenario(scenarioId);
+  const [opts, setOpts] = useState(DEFAULT_OPTS);
+  const sc = getScenario(scenarioId, opts);
   const initialProto = lessonId.includes('rip') ? 'rip' : lessonId.includes('ospf') ? 'ospf' : 'static';
   const [protocol, setProtocol] = useState(sc?.protocols.includes(initialProto) ? initialProto : 'static');
   const [linkUp, setLinkUp] = useState({});
   const [routingUp, setRoutingUp] = useState({});
   const [converging, setConverging] = useState(null);
   const [costs, setCosts] = useState({});
-  const [opts, setOpts] = useState(DEFAULT_OPTS);
   const [selected, setSelected] = useState(null);
   const [pickMode, setPickMode] = useState(false);
   const [pickStep, setPickStep] = useState(0);
   const l3 = useMemo(() => (sc ? sc.devices.filter((d) => hasIp(d)) : []), [sc]);
-  const [pingSrc, setPingSrc] = useState(() => l3.find((d) => d.kind !== 'cloud')?.id || '');
+  const [pingSrc, setPingSrc] = useState(
+    () => (sc?.devs.cli_local ? 'cli_local' : l3.find((d) => d.kind !== 'cloud')?.id || '')
+  );
   const [pingDst, setPingDst] = useState(() => (sc?.devs.inet ? 'inet' : l3.at(-1)?.id || ''));
   const [anim, setAnim] = useState(null);
   const [prog, setProg] = useState(0);
@@ -662,10 +681,12 @@ export default function TopologySimulator({ scenarioId, lessonId = '' }) {
   const health = useMemo(() => {
     const bad = {};
     if (!env) return bad;
+    const coreIp = primaryIp(sc.devs[sc.core]);
     for (const d of l3) {
       if (d.id === sc.core) continue;
       const r = runPing(env.phys, env.tables, sc.core, primaryIp(d));
-      if (!r.ok) bad[d.id] = true;
+      const ok = r.ok || (d.kind !== 'cloud' && coreIp && runPing(env.phys, env.tables, d.id, coreIp).ok);
+      if (!ok) bad[d.id] = true;
     }
     return bad;
   }, [env, l3, sc]);
@@ -811,10 +832,25 @@ export default function TopologySimulator({ scenarioId, lessonId = '' }) {
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         {hasFloating && protocol === 'static' && (
-          <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
-            <input type="checkbox" checked={opts.floating !== false} onChange={(e) => actions.setOpt('floating', e.target.checked)} className="accent-amber-400" />
-            Rutas flotantes (distance 2 + Check Gateway)
-          </label>
+          <>
+            <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+              <input type="checkbox" checked={opts.floating !== false} onChange={(e) => actions.setOpt('floating', e.target.checked)} className="accent-amber-400" />
+              Rutas flotantes (distance 2 + Check Gateway)
+            </label>
+            <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={!!opts.recursiveStatic}
+                onChange={(e) => {
+                  actions.setOpt('recursiveStatic', e.target.checked);
+                  setResult(null);
+                  setAnim(null);
+                }}
+                className="accent-sky-400"
+              />
+              Ruteo Recursivo (target-scope · sondeo extremo a extremo)
+            </label>
+          </>
         )}
         {hasFw && (
           <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
@@ -826,6 +862,21 @@ export default function TopologySimulator({ scenarioId, lessonId = '' }) {
           <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
             <input type="checkbox" checked={!!opts.defaultForward} onChange={(e) => actions.setOpt('defaultForward', e.target.checked)} className="accent-violet-400" />
             Default Forward en OMNITIK (off = clientes aislados)
+          </label>
+        )}
+        {sc.id === 'topo-m4-ptmp' && (
+          <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={!!opts.cpeL3Mode}
+              onChange={(e) => {
+                actions.setOpt('cpeL3Mode', e.target.checked);
+                setResult(null);
+                setAnim(null);
+              }}
+              className="accent-sky-400"
+            />
+            Modo CPE sin station-bridge (Capa 3: mode=station + subred 192.168.50.0/24)
           </label>
         )}
       </div>

@@ -36,7 +36,6 @@ const splitCidr = (c) => {
   const [n, p] = c.split('/');
   return [n, Number(p)];
 };
-const lastOctet = (ip) => `.${String(ip).split('.')[3]}`;
 
 // ---------------------------------------------------------------------------
 // Escenarios (direccionamiento /24, puertos reales, imágenes de equipos)
@@ -74,13 +73,13 @@ const host = (id, identity, kind, x, y, ip, gw, port = 'eth0') => ({
   staticRoutes: [sr('0.0.0.0/0', gw, 1, { keep: true })],
 });
 
-// Rutas estáticas del anillo: principal (distance 1) + flotante (distance 2)
+// Rutas estáticas con respaldo flotante: principal (distance 1) + flotante (distance 2)
 const ringStatic = (routes) =>
   routes.flatMap(([dst, gw, alt]) => [
     sr(dst, gw, 1, { checkGateway: true }),
     sr(dst, alt, 2, { checkGateway: true, floating: true }),
   ]);
-const ringRouter = (n, x, y, ifaces, routes, extra = {}) => ({
+const dynRouter = (n, x, y, primary, ifaces, routes, extra = {}) => ({
   id: `r${n}`,
   kind: 'router',
   identity: `R${n}`,
@@ -89,12 +88,8 @@ const ringRouter = (n, x, y, ifaces, routes, extra = {}) => ({
   x,
   y,
   dynamic: true,
-  primary: `192.168.${n}.1`,
-  ifaces: [
-    ...ifaces,
-    ifc('bridge1', `192.168.${n}.1`, 24, [], { stub: true, comment: 'LAN' }),
-    ifc('loopback', `10.255.255.${n}`, 32, [], { stub: true, comment: 'Router ID' }),
-  ],
+  primary,
+  ifaces,
   staticRoutes: routes,
   ...extra,
 });
@@ -134,48 +129,175 @@ export const SCENARIOS = {
 
   'topo-m2-ring': {
     id: 'topo-m2-ring',
-    title: 'Anillo de 4 routers hAP lite (Estático / RIP v2 / OSPF)',
+    title: 'Anillo 4 Routers hAP lite (VLSM 160.160.0.0 · Estático / RIP v2 / OSPF)',
     core: 'r4',
     protocols: ['static', 'rip', 'ospf'],
     devices: [
-      ringRouter(1, 140, 240, [ifc('ether2', '10.0.12.1', 24, ['ether2']), ifc('ether3', '10.0.13.1', 24, ['ether3'])], ringStatic([
-        ['192.168.2.0/24', '10.0.12.2', '10.0.13.3'],
-        ['192.168.3.0/24', '10.0.13.3', '10.0.12.2'],
-        ['192.168.4.0/24', '10.0.12.2', '10.0.13.3'],
-        ['0.0.0.0/0', '10.0.12.2', '10.0.13.3'],
-      ])),
-      ringRouter(2, 410, 400, [ifc('ether2', '10.0.12.2', 24, ['ether2']), ifc('ether3', '10.0.24.2', 24, ['ether3'])], ringStatic([
-        ['192.168.1.0/24', '10.0.12.1', '10.0.24.4'],
-        ['192.168.3.0/24', '10.0.24.4', '10.0.12.1'],
-        ['192.168.4.0/24', '10.0.24.4', '10.0.12.1'],
-        ['0.0.0.0/0', '10.0.24.4', '10.0.12.1'],
-      ])),
-      ringRouter(3, 410, 85, [ifc('ether2', '10.0.13.3', 24, ['ether2']), ifc('ether3', '10.0.34.3', 24, ['ether3'])], ringStatic([
-        ['192.168.1.0/24', '10.0.13.1', '10.0.34.4'],
-        ['192.168.2.0/24', '10.0.34.4', '10.0.13.1'],
-        ['192.168.4.0/24', '10.0.34.4', '10.0.13.1'],
-        ['0.0.0.0/0', '10.0.34.4', '10.0.13.1'],
-      ])),
-      ringRouter(4, 680, 240, [
-        ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN' }),
-        ifc('ether2', '10.0.24.4', 24, ['ether2']),
-        ifc('ether3', '10.0.34.4', 24, ['ether3']),
-      ], [
-        ...ringStatic([
-          ['192.168.1.0/24', '10.0.24.2', '10.0.34.3'],
-          ['192.168.2.0/24', '10.0.24.2', '10.0.34.3'],
-          ['192.168.3.0/24', '10.0.34.3', '10.0.24.2'],
-        ]),
-        sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, checkGateway: true, comment: 'ISP' }),
-      ], { originateDefault: true, nat: { outIface: 'ether1' } }),
-      cloud(880, 240),
+      dynRouter(
+        1,
+        140,
+        240,
+        '160.160.0.129',
+        [
+          ifc('ether3', '160.160.0.173', 30, ['ether3'], { comment: 'Enlace hacia R2' }),
+          ifc('ether4', '160.160.0.169', 30, ['ether4'], { comment: 'Enlace hacia R3' }),
+          ifc('bridge1', '160.160.0.129', 27, [], { stub: true, comment: 'LAN R1 (/27)' }),
+          ifc('loopback', '30.30.0.5', 32, [], { stub: true, comment: 'Router ID' }),
+        ],
+        ringStatic([
+          ['160.160.0.0/26', '160.160.0.174', '160.160.0.170'],
+          ['160.160.0.96/27', '160.160.0.170', '160.160.0.174'],
+          ['160.160.0.64/27', '160.160.0.174', '160.160.0.170'],
+          ['160.160.0.160/30', '160.160.0.174', '160.160.0.170'],
+          ['160.160.0.164/30', '160.160.0.170', '160.160.0.174'],
+          ['0.0.0.0/0', '160.160.0.174', '160.160.0.170'],
+        ])
+      ),
+      dynRouter(
+        2,
+        410,
+        400,
+        '160.160.0.1',
+        [
+          ifc('ether4', '160.160.0.174', 30, ['ether4'], { comment: 'Enlace hacia R1' }),
+          ifc('ether3', '160.160.0.161', 30, ['ether3'], { comment: 'Enlace hacia R4' }),
+          ifc('bridge2', '160.160.0.1', 26, [], { stub: true, comment: 'LAN R2 (/26)' }),
+          ifc('loopback', '30.30.0.6', 32, [], { stub: true, comment: 'Router ID' }),
+        ],
+        ringStatic([
+          ['160.160.0.128/27', '160.160.0.173', '160.160.0.162'],
+          ['160.160.0.96/27', '160.160.0.162', '160.160.0.173'],
+          ['160.160.0.64/27', '160.160.0.162', '160.160.0.173'],
+          ['160.160.0.168/30', '160.160.0.173', '160.160.0.162'],
+          ['160.160.0.164/30', '160.160.0.162', '160.160.0.173'],
+          ['0.0.0.0/0', '160.160.0.162', '160.160.0.173'],
+        ])
+      ),
+      dynRouter(
+        3,
+        410,
+        85,
+        '160.160.0.97',
+        [
+          ifc('ether3', '160.160.0.170', 30, ['ether3'], { comment: 'Enlace hacia R1' }),
+          ifc('ether4', '160.160.0.166', 30, ['ether4'], { comment: 'Enlace hacia R4' }),
+          ifc('bridge3', '160.160.0.97', 27, [], { stub: true, comment: 'LAN R3 (/27)' }),
+          ifc('loopback', '30.30.0.7', 32, [], { stub: true, comment: 'Router ID' }),
+        ],
+        ringStatic([
+          ['160.160.0.128/27', '160.160.0.169', '160.160.0.165'],
+          ['160.160.0.0/26', '160.160.0.165', '160.160.0.169'],
+          ['160.160.0.64/27', '160.160.0.165', '160.160.0.169'],
+          ['160.160.0.172/30', '160.160.0.169', '160.160.0.165'],
+          ['160.160.0.160/30', '160.160.0.165', '160.160.0.169'],
+          ['0.0.0.0/0', '160.160.0.165', '160.160.0.169'],
+        ])
+      ),
+      dynRouter(
+        4,
+        680,
+        240,
+        '160.160.0.65',
+        [
+          ifc('ether1', '192.168.20.251', 24, ['ether1'], { comment: 'WAN' }),
+          ifc('ether3', '160.160.0.162', 30, ['ether3'], { comment: 'Enlace hacia R2' }),
+          ifc('ether4', '160.160.0.165', 30, ['ether4'], { comment: 'Enlace hacia R3' }),
+          ifc('bridge4', '160.160.0.65', 27, [], { stub: true, comment: 'LAN R4 (/27)' }),
+          ifc('loopback', '30.30.0.8', 32, [], { stub: true, comment: 'Router ID' }),
+        ],
+        [
+          ...ringStatic([
+            ['160.160.0.128/27', '160.160.0.161', '160.160.0.166'],
+            ['160.160.0.0/26', '160.160.0.161', '160.160.0.166'],
+            ['160.160.0.96/27', '160.160.0.166', '160.160.0.161'],
+            ['160.160.0.172/30', '160.160.0.161', '160.160.0.166'],
+            ['160.160.0.168/30', '160.160.0.166', '160.160.0.161'],
+          ]),
+          sr('0.0.0.0/0', '192.168.20.1', 1, { keep: true, checkGateway: true, comment: 'ISP' }),
+        ],
+        { originateDefault: true, nat: { outIface: 'ether1' } }
+      ),
+      cloud(880, 240, {
+        ifaces: [ifc('isp', '192.168.20.1', 24, ['ISP']), ifc('dns', '8.8.8.8', 24, [], { stub: true })],
+      }),
     ],
     links: [
+      link('l12', 'r1', 'ether3', 'r2', 'ether4'),
+      link('l13', 'r1', 'ether4', 'r3', 'ether3'),
+      link('l24', 'r2', 'ether3', 'r4', 'ether3'),
+      link('l34', 'r3', 'ether4', 'r4', 'ether4'),
+      link('l4i', 'r4', 'ether1', 'inet', 'ISP'),
+    ],
+  },
+
+  'topo-m2-triangle': {
+    id: 'topo-m2-triangle',
+    title: 'Triángulo 3 Routers hAP lite (VLSM 192.168.100.0/24 — RIP v2 / Estático)',
+    core: 'r1',
+    protocols: ['rip', 'static'],
+    devices: [
+      cloud(110, 235),
+      dynRouter(
+        1,
+        360,
+        235,
+        '192.168.100.1',
+        [
+          ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN' }),
+          ifc('ether2', '192.168.100.41', 30, ['ether2'], { comment: 'Enlace hacia R2' }),
+          ifc('ether3', '192.168.100.50', 30, ['ether3'], { comment: 'Enlace hacia R3' }),
+          ifc('bridge1', '192.168.100.1', 28, [], { stub: true, comment: 'LAN R1 (/28)' }),
+        ],
+        [
+          ...ringStatic([
+            ['192.168.100.16/28', '192.168.100.42', '192.168.100.49'],
+            ['192.168.100.32/29', '192.168.100.49', '192.168.100.42'],
+            ['192.168.100.44/30', '192.168.100.42', '192.168.100.49'],
+          ]),
+          sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, checkGateway: true, comment: 'ISP' }),
+        ],
+        { originateDefault: true, nat: { outIface: 'ether1' } }
+      ),
+      dynRouter(
+        2,
+        700,
+        100,
+        '192.168.100.17',
+        [
+          ifc('ether2', '192.168.100.42', 30, ['ether2'], { comment: 'Enlace hacia R1' }),
+          ifc('ether3', '192.168.100.45', 30, ['ether3'], { comment: 'Enlace hacia R3' }),
+          ifc('bridge2', '192.168.100.17', 28, [], { stub: true, comment: 'LAN R2 (/28)' }),
+        ],
+        ringStatic([
+          ['192.168.100.0/28', '192.168.100.41', '192.168.100.46'],
+          ['192.168.100.32/29', '192.168.100.46', '192.168.100.41'],
+          ['192.168.100.48/30', '192.168.100.46', '192.168.100.41'],
+          ['0.0.0.0/0', '192.168.100.41', '192.168.100.46'],
+        ])
+      ),
+      dynRouter(
+        3,
+        700,
+        370,
+        '192.168.100.33',
+        [
+          ifc('ether2', '192.168.100.49', 30, ['ether2'], { comment: 'Enlace hacia R1' }),
+          ifc('ether3', '192.168.100.46', 30, ['ether3'], { comment: 'Enlace hacia R2' }),
+          ifc('bridge3', '192.168.100.33', 29, [], { stub: true, comment: 'LAN R3 (/29)' }),
+        ],
+        ringStatic([
+          ['192.168.100.0/28', '192.168.100.50', '192.168.100.45'],
+          ['192.168.100.16/28', '192.168.100.45', '192.168.100.50'],
+          ['192.168.100.40/30', '192.168.100.45', '192.168.100.50'],
+          ['0.0.0.0/0', '192.168.100.50', '192.168.100.45'],
+        ])
+      ),
+    ],
+    links: [
+      link('l1i', 'inet', 'ISP', 'r1', 'ether1'),
       link('l12', 'r1', 'ether2', 'r2', 'ether2'),
       link('l13', 'r1', 'ether3', 'r3', 'ether2'),
-      link('l24', 'r2', 'ether3', 'r4', 'ether2'),
-      link('l34', 'r3', 'ether3', 'r4', 'ether3'),
-      link('l4i', 'r4', 'ether1', 'inet', 'ISP'),
+      link('l23', 'r2', 'ether3', 'r3', 'ether3'),
     ],
   },
 
@@ -238,23 +360,31 @@ export const SCENARIOS = {
 
   'topo-m4-ptmp': {
     id: 'topo-m4-ptmp',
-    title: 'Backhaul PtP LDF 5 + sectorial PtMP OmniTik (5 GHz)',
+    title: 'Laboratorio PtP LDF 5 (5180 MHz) + PtMP OmniTik (5745 MHz) · Red 10.0.0.1–.7/24',
     core: 'prov',
     protocols: ['static'],
     devices: [
-      cloud(80, 110),
+      cloud(80, 95),
       {
         id: 'prov',
         kind: 'router',
         identity: 'PROVEEDOR',
         model: 'hAP lite TC (RB941-2nD-TC)',
         img: IMG.hap,
-        x: 240,
-        y: 110,
+        x: 295,
+        y: 95,
         primary: '10.0.0.1',
-        ifaces: [ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN' }), ifc('ether2', '10.0.0.1', 24, ['ether2'])],
+        ifaces: [
+          ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN' }),
+          ifc('bridge1', '10.0.0.1', 24, null, { comment: 'LAN Troncal + Servidor .7' }),
+        ],
+        bridge: { name: 'bridge1', ports: ['ether2', 'ether3'] },
         staticRoutes: [sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, comment: 'ISP' })],
         nat: { outIface: 'ether1' },
+      },
+      {
+        ...host('srv', 'FTP-ISSABEL', 'pc', 195, 245, '10.0.0.7', '10.0.0.1'),
+        model: 'Servidor FTP / Issabel PBX',
       },
       {
         id: 'em1',
@@ -262,11 +392,12 @@ export const SCENARIOS = {
         identity: 'EMISOR1',
         model: 'LDF 5 (RBLDF-5nD)',
         img: IMG.ldf5,
-        x: 430,
-        y: 110,
+        x: 550,
+        y: 95,
+        primary: '10.0.0.2',
         ifaces: [ifc('bridge1', '10.0.0.2', 24, null)],
         bridge: { name: 'bridge1', ports: ['ether1', 'wlan1'] },
-        wireless: { wlan1: { mode: 'bridge', ssid: 'EMISOR1', band: '5ghz-a/n', freq: 5500, width: '20/40mhz-Ce' } },
+        wireless: { wlan1: { mode: 'bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
         staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
       },
       {
@@ -275,60 +406,67 @@ export const SCENARIOS = {
         identity: 'RECEPTOR1',
         model: 'LDF 5 (RBLDF-5nD)',
         img: IMG.ldf5,
-        x: 680,
-        y: 110,
+        x: 835,
+        y: 95,
+        primary: '10.0.0.3',
         ifaces: [ifc('bridge1', '10.0.0.3', 24, null)],
         bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
-        wireless: { wlan1: { mode: 'station-bridge', ssid: 'EMISOR1', band: '5ghz-a/n', freq: 5500, width: '20/40mhz-Ce' } },
+        wireless: { wlan1: { mode: 'station-bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
         staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
       },
       {
         id: 'omni',
         kind: 'antenna',
         identity: 'OMNITIK',
-        model: 'OmniTIK 5 (RBOmniTikG-5HacD)',
+        model: 'OmniTIK 5 ac (RBOmniTikG-5HacD)',
         img: IMG.omnitik,
-        x: 680,
-        y: 300,
+        x: 835,
+        y: 265,
+        primary: '10.0.0.4',
         ifaces: [ifc('bridge1', '10.0.0.4', 24, null)],
-        bridge: { name: 'bridge1', ports: ['ether1', 'wlan1'], isolatedPorts: ['wlan1'] },
-        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'OMNITIK', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        bridge: { name: 'bridge1', ports: ['ether2', 'wlan1'], isolatedPorts: ['wlan1'] },
+        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'OMNITIK_PTMP', band: '5ghz-a/n/ac', freq: 5745, width: '20/40mhz-Ce' } },
         staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
       },
       {
         id: 'cpe1',
         kind: 'antenna',
-        identity: 'CPE1',
+        identity: 'RECEPTOR2-CPE',
         model: 'LDF 5 (RBLDF-5nD)',
         img: IMG.ldf5,
-        x: 450,
-        y: 400,
+        x: 605,
+        y: 395,
+        primary: '10.0.0.5',
         ifaces: [ifc('bridge1', '10.0.0.5', 24, null)],
         bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
-        wireless: { wlan1: { mode: 'station-bridge', ssid: 'OMNITIK', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        wireless: { wlan1: { mode: 'station-bridge', ssid: 'OMNITIK_PTMP', band: '5ghz-a/n', freq: 5745, width: '20/40mhz-Ce' } },
         staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
       },
       {
-        id: 'cpe2',
-        kind: 'antenna',
-        identity: 'CPE2',
-        model: 'LDF 5 (RBLDF-5nD)',
-        img: IMG.ldf5,
-        x: 900,
-        y: 400,
-        ifaces: [ifc('bridge1', '10.0.0.6', 24, null)],
-        bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
-        wireless: { wlan1: { mode: 'station-bridge', ssid: 'OMNITIK', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
-        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+        id: 'rlocal',
+        kind: 'router',
+        identity: 'ROUTER-LOCAL',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 355,
+        y: 395,
+        primary: '10.0.0.6',
+        ifaces: [ifc('bridge1', '10.0.0.6', 24, null, { comment: 'Bridge L2 + Wi-Fi 2.4GHz' })],
+        bridge: { name: 'bridge1', ports: ['ether1', 'ether2', 'wlan1'] },
+        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'WIFI-LOCAL', band: '2ghz-b/g/n', freq: 2412, width: '20mhz' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'Gateway PROVEEDOR' })],
       },
+      host('cli_local', 'PC-Local', 'pc', 100, 395, '10.0.0.20', '10.0.0.1'),
     ],
     links: [
       link('l-wan', 'inet', 'ISP', 'prov', 'ether1'),
+      link('l-srv', 'prov', 'ether3', 'srv', 'eth0'),
       link('l-pe', 'prov', 'ether2', 'em1', 'ether1'),
       link('l-ptp', 'em1', 'wlan1', 'rec1', 'wlan1', 'wifi', { rf: { signal: -58, ccq: 95, rate: '130Mbps' } }),
-      link('l-ro', 'rec1', 'ether1', 'omni', 'ether1'),
+      link('l-ro', 'rec1', 'ether1', 'omni', 'ether2'),
       link('l-c1', 'omni', 'wlan1', 'cpe1', 'wlan1', 'wifi', { rf: { signal: -64, ccq: 90, rate: '104Mbps' } }),
-      link('l-c2', 'omni', 'wlan1', 'cpe2', 'wlan1', 'wifi', { rf: { signal: -71, ccq: 82, rate: '78Mbps' } }),
+      link('l-rl', 'cpe1', 'ether1', 'rlocal', 'ether1'),
+      link('l-lan', 'rlocal', 'ether2', 'cli_local', 'eth0'),
     ],
   },
 
@@ -350,10 +488,10 @@ export const SCENARIOS = {
         primary: '10.50.0.1',
         ifaces: [ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN' }), ifc('bridge1', '10.50.0.1', 24, null)],
         bridge: { name: 'bridge1', ports: ['ether2', 'wlan1'] },
-        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'ZONA-WIFI', band: '2ghz-b/g/n', freq: 2412, width: '20mhz', open: true } },
+        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'Cafe Gabela', band: '2ghz-b/g/n', freq: 2412, width: '20mhz', open: true } },
         staticRoutes: [sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, comment: 'WAN' })],
         nat: { outIface: 'ether1' },
-        hotspot: { iface: 'bridge1', dnsName: 'portal.lab.local' },
+        hotspot: { iface: 'bridge1', dnsName: 'cafegabela.com' },
       },
       host('laptop', 'Laptop', 'pc', 720, 120, '10.50.0.10', '10.50.0.1'),
       host('movil', 'Movil', 'phone', 720, 340, '10.50.0.20', '10.50.0.1', 'wlan0'),
@@ -368,18 +506,56 @@ export const SCENARIOS = {
 
 export const DEFAULT_OPTS = {
   floating: true,
+  recursiveStatic: false,
   fwIsolation: true,
   defaultForward: false,
+  cpeL3Mode: false,
   hotspotAuth: { '10.50.0.20': true },
 };
 
 const NORM = {};
-export function getScenario(id) {
-  if (NORM[id]) return NORM[id];
+export function getScenario(id, opts = DEFAULT_OPTS) {
+  const cpeL3 = id === 'topo-m4-ptmp' && !!opts?.cpeL3Mode;
+  const cacheKey = cpeL3 ? `${id}:l3` : id;
+  if (NORM[cacheKey]) return NORM[cacheKey];
   const sc = SCENARIOS[id];
   if (!sc) return null;
+  const rawDevices = cpeL3
+    ? sc.devices.map((d) => {
+        if (d.id === 'cpe1') {
+          return {
+            ...d,
+            bridge: null,
+            ifaces: [
+              ifc('wlan1', '10.0.0.5', 24, ['wlan1'], { comment: 'WAN RF (mode=station)' }),
+              ifc('ether1', '192.168.50.1', 24, ['ether1'], { comment: 'LAN hacia ROUTER-LOCAL' }),
+            ],
+            wireless: { wlan1: { ...d.wireless.wlan1, mode: 'station' } },
+            staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'WAN RF' })],
+            nat: { outIface: 'wlan1' },
+          };
+        }
+        if (d.id === 'rlocal') {
+          return {
+            ...d,
+            primary: '192.168.88.1',
+            bridge: { name: 'bridge1', ports: ['ether2', 'wlan1'] },
+            ifaces: [
+              ifc('ether1', '192.168.50.2', 24, ['ether1'], { comment: 'WAN hacia RECEPTOR2-CPE' }),
+              ifc('bridge1', '192.168.88.1', 24, null, { comment: 'LAN + Wi-Fi 2.4GHz' }),
+            ],
+            staticRoutes: [sr('0.0.0.0/0', '192.168.50.1', 1, { keep: true, comment: 'Gateway RECEPTOR2-CPE' })],
+            nat: { outIface: 'ether1' },
+          };
+        }
+        if (d.id === 'cli_local') {
+          return host('cli_local', 'PC-Local', 'pc', d.x, d.y, '192.168.88.10', '192.168.88.1');
+        }
+        return d;
+      })
+    : sc.devices;
   const devs = {};
-  const devices = sc.devices.map((d) => {
+  const devices = rawDevices.map((d) => {
     const dd = {
       ...d,
       ifaces: d.ifaces.map((i) => (d.bridge && i.name === d.bridge.name && !i.ports ? { ...i, ports: d.bridge.ports } : i)),
@@ -394,8 +570,8 @@ export function getScenario(id) {
       (portLinks[k] ||= []).push(l);
     }
   }
-  NORM[id] = { ...sc, devices, devs, portLinks };
-  return NORM[id];
+  NORM[cacheKey] = { ...sc, devices, devs, portLinks };
+  return NORM[cacheKey];
 }
 
 // ---------------------------------------------------------------------------
@@ -573,6 +749,39 @@ function dynamicRoutes(phys, rctx, dev, adj) {
   return routes;
 }
 
+/** Verifica por BFS si desde firstHopDevId existe camino activo hacia dstCidr sin regresar por fromDevId. */
+function hasRecursivePath(rctx, fromDevId, firstHopDevId, dstCidr) {
+  const sc = rctx.sc;
+  const isDefault = dstCidr === '0.0.0.0/0';
+  const hasCloud = sc.devices.some((d) => d.kind === 'cloud');
+  const [dstNet, dstPref] = splitCidr(dstCidr);
+
+  const matchesTarget = (dev) => {
+    if (isDefault) return hasCloud ? dev.kind === 'cloud' : !!dev.originateDefault;
+    return dev.ifaces.some((i) => i.ip && ifaceRunning(rctx, dev, i) && inSubnet(i.ip, dstNet, dstPref));
+  };
+
+  const visited = new Set([fromDevId, firstHopDevId]);
+  const queue = [firstHopDevId];
+  while (queue.length) {
+    const curId = queue.shift();
+    const curDev = sc.devs[curId];
+    if (!curDev) continue;
+    if (matchesTarget(curDev)) return true;
+    for (const i of curDev.ifaces) {
+      if (!i.ip || i.stub || !ifaceRunning(rctx, curDev, i)) continue;
+      for (const ep of l2Reach(rctx, curId, i)) {
+        if (!inSubnet(ep.iface.ip, i.ip, i.prefix)) continue;
+        if (!visited.has(ep.dev)) {
+          visited.add(ep.dev);
+          queue.push(ep.dev);
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function buildTable(phys, rctx, dev, adj) {
   const routes = [];
   for (const i of dev.ifaces) {
@@ -585,7 +794,13 @@ function buildTable(phys, rctx, dev, adj) {
     const outIf = dev.ifaces.find((i) => i.ip && ifaceRunning(phys, dev, i) && inSubnet(r.gw, i.ip, i.prefix));
     let reachable = !!outIf;
     // check-gateway sondea el gateway: usa el estado "visto" tras el intervalo de sondeo
-    if (reachable && r.checkGateway) reachable = l2Reach(rctx, dev.id, outIf).some((e) => e.iface.ip === r.gw);
+    if (reachable && r.checkGateway) {
+      const gwEp = l2Reach(rctx, dev.id, outIf).find((e) => e.iface.ip === r.gw);
+      reachable = !!gwEp;
+      if (reachable && rctx.protocol === 'static' && rctx.opts?.recursiveStatic) {
+        reachable = hasRecursivePath(rctx, dev.id, gwEp.dev, r.dst);
+      }
+    }
     routes.push({ dst: r.dst, gw: r.gw, iface: outIf?.name || '', distance: r.distance, type: 'S', active: reachable, checkGateway: !!r.checkGateway, floating: !!r.floating, comment: r.comment });
   }
   routes.push(...dynamicRoutes(phys, rctx, dev, adj));
@@ -630,22 +845,35 @@ export function lookup(table, ip) {
 // ---------------------------------------------------------------------------
 // Reenvío de paquetes
 // ---------------------------------------------------------------------------
-function trace(phys, tables, { fromDev, srcIp, dstIp, reply = false, nat = null, ttl = 64 }) {
+function trace(phys, tables, { fromDev, srcIp, dstIp, reply = false, nat = null, natStack = null, ttl = 64 }) {
   const sc = phys.sc;
   let cur = fromDev;
   let inIface = null;
   let curSrc = srcIp;
   let curDst = dstIp;
-  let natEntry = nat;
+  let stack = natStack ? [...natStack] : nat ? [nat] : [];
   const segs = [];
   const hops = [];
-  const end = (status, extra = {}) => ({ status, segs, hops, ttl, endDev: cur, natEntry, finalSrc: curSrc, inIface, ...extra });
+  const end = (status, extra = {}) => ({
+    status,
+    segs,
+    hops,
+    ttl,
+    endDev: cur,
+    natStack: stack,
+    natEntry: stack[stack.length - 1] || null,
+    finalSrc: curSrc,
+    inIface,
+    ...extra,
+  });
 
   for (let guard = 0; guard < 200; guard++) {
     const dev = sc.devs[cur];
     if (dev.ifaces.some((i) => i.ip === curDst)) {
-      if (reply && natEntry && natEntry.dev === cur && curDst === natEntry.publicIp && natEntry.origSrc !== curDst) {
-        curDst = natEntry.origSrc; // des-NAT (conntrack de masquerade)
+      const topNat = reply ? stack[stack.length - 1] : null;
+      if (topNat && topNat.dev === cur && curDst === topNat.publicIp && topNat.origSrc !== curDst) {
+        curDst = topNat.origSrc; // des-NAT en cascada (conntrack de masquerade)
+        stack = stack.slice(0, -1);
         if (dev.ifaces.some((i) => i.ip === curDst)) return end('ok');
       } else {
         return end('ok');
@@ -666,8 +894,8 @@ function trace(phys, tables, { fromDev, srcIp, dstIp, reply = false, nat = null,
     if (dev.hotspot && !reply && inIface === dev.hotspot.iface && outIf.name !== dev.hotspot.iface && !phys.opts.hotspotAuth?.[curSrc]) {
       return end('hotspot', { at: cur });
     }
-    if (!reply && dev.nat && outIf.name === dev.nat.outIface && !natEntry) {
-      natEntry = { dev: cur, publicIp: outIf.ip, origSrc: curSrc };
+    if (!reply && dev.nat && outIf.name === dev.nat.outIface && curSrc !== outIf.ip) {
+      stack.push({ dev: cur, publicIp: outIf.ip, origSrc: curSrc });
       curSrc = outIf.ip;
     }
     const ep = l2Reach(phys, cur, outIf).find((e) => e.iface.ip === nh);
@@ -680,7 +908,7 @@ function trace(phys, tables, { fromDev, srcIp, dstIp, reply = false, nat = null,
       return end('arp', { at: cur, nh });
     }
     segs.push({ devs: ep.path, links: ep.links });
-    hops.push({ dev: ep.dev, ip: ep.iface.ip });
+    hops.push({ dev: ep.dev, ip: ep.iface.ip, natDepth: stack.length });
     inIface = ep.iface.name;
     cur = ep.dev;
   }
@@ -702,7 +930,7 @@ export function runPing(phys, tables, srcDevId, dstIp) {
   }
   const fwd = trace(phys, tables, { fromDev: srcDevId, srcIp, dstIp });
   if (fwd.status !== 'ok') return { ok: false, srcDev: srcDevId, srcIp, dstIp, fwd, ret: null };
-  const ret = trace(phys, tables, { fromDev: fwd.endDev, srcIp: dstIp, dstIp: fwd.finalSrc, reply: true, nat: fwd.natEntry });
+  const ret = trace(phys, tables, { fromDev: fwd.endDev, srcIp: dstIp, dstIp: fwd.finalSrc, reply: true, natStack: fwd.natStack });
   const ok = ret.status === 'ok' && ret.endDev === srcDevId;
   return { ok, srcDev: srcDevId, srcIp, dstIp, fwd, ret, ttl: ret.ttl };
 }
@@ -710,11 +938,11 @@ export function runPing(phys, tables, srcDevId, dstIp) {
 export function runTraceroute(phys, tables, srcDevId, dstIp) {
   const res = runPing(phys, tables, srcDevId, dstIp);
   const { fwd, srcIp } = res;
-  const order = [srcDevId, ...fwd.hops.map((h) => h.dev)];
-  const natIdx = fwd.natEntry ? order.indexOf(fwd.natEntry.dev) : -1;
+  const fullStack = fwd.natStack || [];
   const lines = fwd.hops.map((h, k) => {
-    const afterNat = natIdx >= 0 && natIdx < k + 1;
-    const back = trace(phys, tables, { fromDev: h.dev, srcIp: h.ip, dstIp: afterNat ? fwd.natEntry.publicIp : srcIp, reply: true, nat: fwd.natEntry });
+    const activeStack = fullStack.slice(0, h.natDepth ?? 0);
+    const replyDst = activeStack.length ? activeStack[activeStack.length - 1].publicIp : srcIp;
+    const back = trace(phys, tables, { fromDev: h.dev, srcIp: h.ip, dstIp: replyDst, reply: true, natStack: activeStack });
     const isLast = k === fwd.hops.length - 1 && fwd.status === 'ok';
     return { addr: isLast ? dstIp : h.ip, dev: h.dev, ok: back.status === 'ok' };
   });
@@ -747,7 +975,11 @@ export function explain(phys, res, converging) {
         return `${pre}${at} no tiene ruta hacia ${t.status === 'no-route' && phase === 'ret' ? 'el origen' : 'el destino'} (no route to host).`;
       case 'ttl': {
         const devs = t.hops.slice(-4).map((h) => nameOf(sc, h.dev));
-        return `${pre}TTL agotado: bucle de enrutamiento entre ${[...new Set(devs)].join(' ⇄ ')}. En estático cada router decide solo con su tabla; el vecino del corte no se entera.`;
+        const hint =
+          phys.protocol === 'static'
+            ? "Con Check Gateway simple cada router solo vigila a su vecino inmediato; activa 'Ruteo Recursivo (sonda extremo a extremo)' o cambia a RIP v2 / OSPF para evitar bucles en anillo."
+            : 'En estático cada router decide solo con su tabla; el vecino del corte no se entera.';
+        return `${pre}TTL agotado: bucle de enrutamiento entre ${[...new Set(devs)].join(' ⇄ ')}. ${hint}`;
       }
       case 'fw':
         return `${pre}Firewall Filter (chain=forward) en ${at} descarta ${t.inIface} → ${t.outIface}: aislamiento entre VLANs.`;
@@ -762,7 +994,10 @@ export function explain(phys, res, converging) {
   if (!res.ok) return res.fwd.status !== 'ok' ? describe(res.fwd, 'fwd') : describe(res.ret, 'ret');
   const fwdPath = [res.srcDev, ...res.fwd.hops.map((h) => h.dev)].map((id) => nameOf(sc, id)).join(' → ');
   const retPath = [res.fwd.endDev, ...res.ret.hops.map((h) => h.dev)].map((id) => nameOf(sc, id)).join(' → ');
-  const nat = res.fwd.natEntry ? ` NAT masquerade en ${nameOf(sc, res.fwd.natEntry.dev)} (${res.fwd.natEntry.origSrc} → ${res.fwd.natEntry.publicIp}).` : '';
+  const natList = res.fwd.natStack?.length ? res.fwd.natStack : res.fwd.natEntry ? [res.fwd.natEntry] : [];
+  const nat = natList.length
+    ? ` NAT masquerade en ${natList.map((n) => `${nameOf(sc, n.dev)} (${n.origSrc} → ${n.publicIp})`).join(' · ')}.`
+    : '';
   return `Reply de ${res.dstIp} con TTL=${res.ttl}. Ida: ${fwdPath}. Vuelta: ${retPath}.${nat}`;
 }
 
@@ -892,6 +1127,9 @@ export function generateScript(ctx, devId, ver) {
     L.push(`/interface wireless set [ find default-name=${port} ] mode=${w.mode} band=${w.band} channel-width=${w.width} frequency=${w.freq} ssid="${w.ssid}"${w.open ? '' : ' security-profile=LLAVE1'}${df} disabled=no`);
   }
   for (const i of d.ifaces.filter((x) => x.ip)) L.push(`/ip address add address=${i.ip}/${i.prefix} interface=${i.name}`);
+  if (ctx.protocol === 'static' && ctx.opts?.recursiveStatic && (d.staticRoutes || []).some((x) => x.floating)) {
+    L.push('# Ruteo Recursivo activo: resolución extremo a extremo con scope=10 / target-scope=11 y check-gateway=ping');
+  }
   for (const r of (d.staticRoutes || []).filter((x) => staticActiveFor(ctx, x))) {
     L.push(`/ip route add dst-address=${r.dst} gateway=${r.gw} distance=${r.distance}${r.checkGateway ? ' check-gateway=ping' : ''}${r.comment ? ` comment="${r.comment}"` : ''}`);
   }

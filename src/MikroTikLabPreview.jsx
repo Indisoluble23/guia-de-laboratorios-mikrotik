@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import TopologySimulator from './TopologySimulator';
+import { IMG } from './simEngine';
+import RadioenlacesLab from './RadioenlacesLab';
+import LabGlossary from './LabGlossary';
 
 /**
  * Vista previa interactiva (prototipo JSX sin base de datos ni despliegue)
@@ -387,7 +390,7 @@ const MODULES = [
 /routing rip interface-template add instance=rip-inst interfaces=ether3,ether4,bridge1 mode=passive`,
         warnings:
           'RIP tiene límite de 15 saltos (16 = inalcanzable) y temporizador de expiración de 180 s. Desactiva las rutas estáticas manuales a 0.0.0.0/0 en los routers internos para que usen la DAr aprendida.',
-        scenarioId: 'topo-m2-ring',
+        scenarioId: 'topo-m2-triangle',
         diagnostics: [
           {
             id: 'd-m2-2',
@@ -611,7 +614,7 @@ const MODULES = [
             step: 'Opción 1: Capa 2 transparente (bridge ↔ station-bridge)',
             path: 'Bridge > Ports (ether1 + wlan1) | Wireless > Security Profiles | Wireless > wlan1',
             detail:
-              'Emisor en Mode: bridge (5GHz-A/N, 20MHz o 20/40MHz-Ce, SSID: EMISOR1). Receptor en Mode: station-bridge conectando vía Scan > Connect al mismo SSID. Ambos en la misma subred (ej. 10.0.0.2/24 y .3/24).',
+              'Emisor en Mode: bridge (5GHz-A/N, 20/40MHz-Ce, Frequency: 5180 UNII-1 no-DFS, SSID: ENLACE_TRONCAL). Receptor en Mode: station-bridge conectando vía Scan > Connect al mismo SSID. Ambos en la misma subred (ej. 10.0.0.2/24 y .3/24).',
             expected: 'Barra inferior muestra connected to ess y tráfico L2 transparente (ARP/DHCP sin traducción MAC).',
           },
           {
@@ -637,7 +640,7 @@ const MODULES = [
 /ip address add address=10.0.0.3/24 interface=bridge1
 /ip route add dst-address=0.0.0.0/0 gateway=10.0.0.1
 /interface wireless security-profiles add name=LLAVE1 mode=dynamic-keys authentication-types=wpa2-psk wpa2-pre-shared-key="12345678A"
-/interface wireless set wlan1 mode=station-bridge band=5ghz-a/n channel-width=20/40mhz-Ce frequency=5500 ssid="EMISOR1" security-profile=LLAVE1 wireless-protocol=802.11 disabled=no`,
+/interface wireless set wlan1 mode=station-bridge band=5ghz-a/n channel-width=20/40mhz-Ce frequency=5180 ssid="ENLACE_TRONCAL" security-profile=LLAVE1 wireless-protocol=802.11 disabled=no`,
         cliV7: `# Opción 2B (Arquitectura Capa 3 en Modo station — máxima compatibilidad)
 /ip address add address=172.16.10.2/30 interface=wlan1
 /ip address add address=192.168.50.1/24 interface=ether1
@@ -670,10 +673,10 @@ const MODULES = [
           'Nodo central en ap-bridge (licencia Level 4+), estaciones CPE en station-bridge, aislamiento con Default Forward desactivado, Access List y control de ancho de banda con Queues.',
         winboxSteps: [
           {
-            step: 'Nodo central OmniTik en ap-bridge y puenteo hacia backhaul',
-            path: 'Bridge > Ports (ether2 + wlan1) | Wireless > wlan1 (Mode: ap bridge)',
+            step: 'Nodo central OmniTik (.4) en ap-bridge y puenteo por ether2 hacia backhaul',
+            path: 'Bridge > Ports (ether2 + wlan1) | Wireless > wlan1 (Mode: ap bridge, Frequency: 5745)',
             detail:
-              'Une el puerto Ethernet conectado al receptor PtP (ether2) con wlan1 en bridge1. Configura wlan1 en ap-bridge y desmarca Default Forward para aislar clientes CPE entre sí.',
+              'Une el puerto Ethernet conectado al RECEPTOR1 PtP (ether2, tal como indica el PDF del laboratorio) con wlan1 dentro de bridge1 (IP 10.0.0.4/24). Configura wlan1 en ap-bridge (5745 MHz UNII-3 no-DFS, SSID: OMNITIK_PTMP) y desmarca Default Forward para aislar clientes CPE entre sí.',
             expected: 'Múltiples LDF 5 / CPE registrados en Wireless > Registration sin verse en L2 entre clientes.',
           },
           {
@@ -684,11 +687,20 @@ const MODULES = [
             expected: 'Clientes inestables filtrados y ancho de banda repartido equitativamente.',
           },
         ],
-        cliV6: `# OmniTik PtMP con aislamiento de clientes y control de velocidad
-/interface wireless set wlan1 mode=ap-bridge band=5ghz-onlyn channel-width=20/40mhz-Ce frequency=5500 ssid="OMNITIK" security-profile=LLAVE1 default-forwarding=no disabled=no
+        cliV6: `# OmniTik (.4) PtMP en UNII-3 no-DFS (5745 MHz) — backhaul en ether2 + wlan1
+/interface bridge add name=bridge1
+/interface bridge port add bridge=bridge1 interface=ether2
+/interface bridge port add bridge=bridge1 interface=wlan1
+/ip address add address=10.0.0.4/24 interface=bridge1
+/interface wireless set wlan1 mode=ap-bridge band=5ghz-a/n/ac channel-width=20/40mhz-Ce frequency=5745 ssid="OMNITIK_PTMP" security-profile=LLAVE1 default-forwarding=no disabled=no
 /interface wireless access-list add interface=wlan1 signal-range=-78..120 authentication=yes forwarding=no
 /queue simple add name="CPE-Receptor2" target=10.0.0.5/32 max-limit=10M/20M`,
-        cliV7: `# En RouterOS v7 (wireless clásico o wifi según hardware)
+        cliV7: `# En RouterOS v7 — OmniTik (.4) con ether2 + wlan1 en bridge1 (5745 MHz no-DFS)
+/interface bridge add name=bridge1
+/interface bridge port add bridge=bridge1 interface=ether2
+/interface bridge port add bridge=bridge1 interface=wlan1
+/ip address add address=10.0.0.4/24 interface=bridge1
+/interface wireless set wlan1 mode=ap-bridge band=5ghz-a/n/ac channel-width=20/40mhz-Ce frequency=5745 ssid="OMNITIK_PTMP" security-profile=LLAVE1 default-forwarding=no disabled=no
 /queue simple add name="CPE-Receptor2" target=10.0.0.5/32 max-limit=10M/20M`,
         warnings:
           'Nunca conectes la red LAN del cliente directo al enlace sin control; un cliente con baja señal (-85 dBm) degrada el CCQ de todo el sectorial PtMP.',
@@ -1605,6 +1617,540 @@ function InteractiveTopology({ scenario }) {
 }
 
 // ---------------------------------------------------------------------------
+// Vista "Fundamentos (Desde 0)" para quien nunca configuró una red
+// ---------------------------------------------------------------------------
+const T568B = [
+  { pin: 1, name: 'Blanco/Naranja', color: '#f97316', striped: true, use: 'TX+' },
+  { pin: 2, name: 'Naranja', color: '#f97316', use: 'TX-' },
+  { pin: 3, name: 'Blanco/Verde', color: '#22c55e', striped: true, use: 'RX+' },
+  { pin: 4, name: 'Azul', color: '#3b82f6', use: 'Gigabit' },
+  { pin: 5, name: 'Blanco/Azul', color: '#3b82f6', striped: true, use: 'Gigabit' },
+  { pin: 6, name: 'Verde', color: '#22c55e', use: 'RX-' },
+  { pin: 7, name: 'Blanco/Marrón', color: '#a16207', striped: true, use: 'Gigabit' },
+  { pin: 8, name: 'Marrón', color: '#a16207', use: 'Gigabit' },
+];
+
+function FundCard({ open, onToggle, num, title, subtitle, accent, children }) {
+  return (
+    <section className={`rounded-xl border bg-slate-900/70 transition ${open ? accent.border : 'border-slate-800'}`}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="w-full flex items-center gap-3 p-4 text-left">
+        <span className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center font-bold text-sm ${accent.badge}`}>{num}</span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-base font-bold text-white">{title}</span>
+          <span className="block text-xs text-slate-400">{subtitle}</span>
+        </span>
+        <span className={`text-slate-400 text-lg transition-transform ${open ? 'rotate-180' : ''}`}>⌄</span>
+      </button>
+      {open && <div className="px-4 pb-5 space-y-4 text-sm text-slate-200 leading-relaxed">{children}</div>}
+    </section>
+  );
+}
+
+function Callout({ tone = 'sky', title, children }) {
+  const tones = {
+    sky: 'border-sky-800/60 bg-sky-950/40 text-sky-100',
+    amber: 'border-amber-800/60 bg-amber-950/40 text-amber-100',
+    emerald: 'border-emerald-800/60 bg-emerald-950/40 text-emerald-100',
+    rose: 'border-rose-800/60 bg-rose-950/40 text-rose-100',
+  };
+  return (
+    <div className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${tones[tone]}`}>
+      {title && <div className="font-semibold mb-0.5">{title}</div>}
+      {children}
+    </div>
+  );
+}
+
+function FundamentosView() {
+  const [open, setOpen] = useState({ osi: true });
+  const [nat, setNat] = useState(false);
+  const [routers, setRouters] = useState(1);
+  const [windows, setWindows] = useState(false);
+  const toggle = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }));
+  const ttlStart = windows ? 128 : 64;
+  const ttl = ttlStart - routers;
+
+  const osiLayers = [
+    { n: 7, name: 'Aplicación', ex: 'Navegador, WinBox, DNS', hl: false },
+    { n: 6, name: 'Presentación', ex: 'Cifrado, formato (TLS)', hl: false },
+    { n: 5, name: 'Sesión', ex: 'Mantener la conversación', hl: false },
+    { n: 4, name: 'Transporte', ex: 'TCP / UDP, puertos (80, 443, 8291)', hl: false },
+    { n: 3, name: 'Red', ex: 'Dirección IP, rutas → ROUTER', hl: 'l3' },
+    { n: 2, name: 'Enlace de datos', ex: 'Dirección MAC → BRIDGE / SWITCH', hl: 'l2' },
+    { n: 1, name: 'Física', ex: 'Cable RJ45, señal Wi-Fi', hl: false },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-2">
+        <span className="inline-block text-xs font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          Para empezar desde cero
+        </span>
+        <h1 className="text-2xl font-bold text-white">Fundamentos (Desde 0)</h1>
+        <p className="text-sm text-slate-300 max-w-3xl">
+          Si nunca configuraste una red, empieza aquí. Son 4 ideas que vas a usar en todos los módulos. Abre cada tarjeta y léela con calma; los nombres de menús y comandos están en inglés, igual que en WinBox.
+        </p>
+      </section>
+
+      {/* 1. OSI */}
+      <FundCard
+        num="1"
+        open={!!open.osi}
+        onToggle={() => toggle('osi')}
+        title="Modelo OSI en MikroTik: Capa 2 vs. Capa 3"
+        subtitle="Por qué WinBox conecta por MAC sin IP, y qué diferencia hay entre un Bridge y un Router"
+        accent={{ border: 'border-sky-500/50', badge: 'bg-sky-500/20 text-sky-300' }}
+      >
+        <p>
+          Una red funciona por capas: cada capa resuelve un problema y le pasa el trabajo a la siguiente. Para configurar MikroTik solo necesitas dominar dos: la <b className="text-violet-300">Capa 2</b> (direcciones MAC) y la <b className="text-sky-300">Capa 3</b> (direcciones IP).
+        </p>
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="space-y-1">
+            {osiLayers.map((l) => (
+              <div
+                key={l.n}
+                className={`flex items-center gap-3 rounded-lg px-3 py-1.5 text-xs border ${
+                  l.hl === 'l3' ? 'bg-sky-500/15 border-sky-500/50' : l.hl === 'l2' ? 'bg-violet-500/15 border-violet-500/50' : 'bg-slate-950 border-slate-800 opacity-70'
+                }`}
+              >
+                <span className="w-5 font-mono font-bold text-slate-300">{l.n}</span>
+                <span className="w-28 font-semibold text-white">{l.name}</span>
+                <span className="text-slate-300">{l.ex}</span>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-3">
+            <div className="rounded-lg border border-violet-500/40 bg-violet-950/30 p-3 space-y-1">
+              <div className="text-sm font-bold text-violet-200">Capa 2 · Bridge (funciona como switch)</div>
+              <p className="text-xs text-slate-300">
+                Une varios puertos (ej. <code className="text-violet-200">ether2</code>, <code className="text-violet-200">ether3</code>, <code className="text-violet-200">wlan1</code>) en una sola red. Reenvía tramas mirando la <b>dirección MAC</b>, sin mirar IP. Todos los equipos conectados quedan en la misma red y se ven entre sí.
+              </p>
+            </div>
+            <div className="rounded-lg border border-sky-500/40 bg-sky-950/30 p-3 space-y-1">
+              <div className="text-sm font-bold text-sky-200">Capa 3 · Router (enrutamiento)</div>
+              <p className="text-xs text-slate-300">
+                Conecta <b>redes distintas</b> (ej. tu LAN <code className="text-sky-200">192.168.88.0/24</code> con la WAN del proveedor). Decide por dónde enviar cada paquete mirando la <b>dirección IP de destino</b> y su tabla <code className="text-sky-200">IP &gt; Routes</code>.
+              </p>
+            </div>
+          </div>
+        </div>
+        <Callout tone="sky" title="¿Por qué WinBox me deja entrar por MAC si el router no tiene IP?">
+          Después de <code>System &gt; Reset Configuration</code> con <code>No Default Configuration</code> el router no tiene ninguna IP. Aun así, en la pestaña <code>Neighbors</code> de WinBox aparece su dirección MAC: el router se anuncia en Capa 2 y WinBox se conecta directamente a esa MAC (MAC-WinBox). Como no usa IP, <b>solo funciona si tu PC está en el mismo cable o switch</b> que el router; no atraviesa otros routers. Cuando ya asignaste una IP, conéctate por IP.
+        </Callout>
+      </FundCard>
+
+      {/* 2. IP / Máscara / Gateway / DNS / NAT */}
+      <FundCard
+        num="2"
+        open={!!open.ip}
+        onToggle={() => toggle('ip')}
+        title="IP, Máscara, Gateway, DNS y NAT"
+        subtitle="LAN vs. WAN, la puerta de salida y por qué sin masquerade hay IP pero no hay Internet"
+        accent={{ border: 'border-amber-500/50', badge: 'bg-amber-500/20 text-amber-300' }}
+      >
+        <div className="overflow-x-auto">
+          <div className="min-w-[640px] flex items-stretch gap-2 text-xs">
+            <div className="flex-1 rounded-lg border border-emerald-600/50 bg-emerald-950/30 p-3">
+              <div className="font-bold text-emerald-200">LAN (tu red interna)</div>
+              <div className="text-slate-300 mt-1">PC: <code>192.168.88.10/24</code></div>
+              <div className="text-slate-300">Gateway: <code>192.168.88.1</code></div>
+              <div className="text-slate-400 mt-1">IPs privadas: no existen en Internet.</div>
+            </div>
+            <div className="self-center text-slate-500">→</div>
+            <div className="flex-1 rounded-lg border border-sky-600/50 bg-sky-950/30 p-3">
+              <div className="font-bold text-sky-200">Router MikroTik</div>
+              <div className="text-slate-300 mt-1"><code>bridge1</code>: 192.168.88.1 (lado LAN)</div>
+              <div className="text-slate-300"><code>ether1</code>: 100.64.0.2 (lado WAN)</div>
+              <div className="text-slate-400 mt-1">Une las dos redes y hace NAT.</div>
+            </div>
+            <div className="self-center text-slate-500">→</div>
+            <div className="flex-1 rounded-lg border border-slate-600 bg-slate-950 p-3">
+              <div className="font-bold text-slate-200">WAN (proveedor / Internet)</div>
+              <div className="text-slate-300 mt-1">IP que te entrega el ISP</div>
+              <div className="text-slate-300">por <code>DHCP Client</code> en ether1</div>
+            </div>
+          </div>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+          {[
+            ['Dirección IP', 'El “número de casa” de cada equipo dentro de una red. Ej. 192.168.88.10.'],
+            ['Máscara (/24)', 'Dice qué parte de la IP es la red y cuál el equipo. /24 = 255.255.255.0: los equipos 192.168.88.1 a .254 están en la misma red (254 direcciones útiles).'],
+            ['Gateway', 'La puerta de salida. Si el destino no está en tu red, tu PC le entrega el paquete al gateway (el router) para que lo saque.'],
+            ['DNS', 'La agenda de contactos: traduce nombres a IPs (google.com → 142.250.x.x). En MikroTik: IP > DNS con Allow Remote Requests para que el router responda a la LAN.'],
+            ['LAN vs. WAN', 'LAN es tu red interna (privada). WAN es la red del proveedor que conecta con Internet.'],
+            ['NAT (srcnat masquerade)', 'Cambia la IP privada del cliente por la IP pública del router al salir, y la devuelve al regresar la respuesta.'],
+          ].map(([t, d]) => (
+            <div key={t} className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+              <div className="font-semibold text-amber-200">{t}</div>
+              <div className="text-slate-300 mt-0.5">{d}</div>
+            </div>
+          ))}
+        </div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-white">Prueba: ¿qué pasa con el NAT?</div>
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input type="checkbox" checked={nat} onChange={(e) => setNat(e.target.checked)} className="accent-amber-400" />
+              Regla <code>srcnat</code> con <code>action=masquerade</code> en ether1
+            </label>
+          </div>
+          <ol className="text-xs space-y-1 list-decimal list-inside text-slate-300">
+            <li>La PC <code>192.168.88.10</code> pide una página; el paquete llega al router por su gateway.</li>
+            <li>
+              El router lo saca por ether1 con origen{' '}
+              {nat ? <b className="text-emerald-300">100.64.0.2 (IP del router, traducida por masquerade)</b> : <b className="text-rose-300">192.168.88.10 (IP privada, sin traducir)</b>}.
+            </li>
+            <li>
+              {nat ? (
+                <span className="text-emerald-300">El servidor responde a 100.64.0.2; el router recuerda la conexión y entrega la respuesta a la PC. ✔ Navega.</span>
+              ) : (
+                <span className="text-rose-300">El servidor no puede responder a una IP privada: Internet no sabe dónde está 192.168.88.10. ✖ La PC tiene IP (DHCP funciona) pero no navega.</span>
+              )}
+            </li>
+          </ol>
+          <code className="block text-xs text-emerald-300 bg-black/40 rounded px-2 py-1">/ip firewall nat add chain=srcnat out-interface=ether1 action=masquerade</code>
+        </div>
+      </FundCard>
+
+      {/* 3. Cableado */}
+      <FundCard
+        num="3"
+        open={!!open.rj45}
+        onToggle={() => toggle('rj45')}
+        title="Cableado RJ45 (T-568B) y puertos"
+        subtitle="Cómo armar un cable directo y qué rol suele tener cada puerto"
+        accent={{ border: 'border-emerald-500/50', badge: 'bg-emerald-500/20 text-emerald-300' }}
+      >
+        <p>
+          Un <b>cable directo</b> lleva la misma norma en las dos puntas. La más usada es <b>T-568B</b>. Sostén el conector con la pestaña hacia abajo y los contactos hacia ti: el pin 1 queda a la izquierda.
+        </p>
+        <div className="overflow-x-auto rounded-lg bg-slate-950 border border-slate-800 p-3">
+          <svg viewBox="0 0 640 250" className="w-full min-w-[520px]">
+            <text x="70" y="18" textAnchor="middle" fill="#e2e8f0" fontSize="13" fontWeight="700">Punta A · T-568B</text>
+            <text x="570" y="18" textAnchor="middle" fill="#e2e8f0" fontSize="13" fontWeight="700">Punta B · T-568B</text>
+            <rect x="20" y="28" width="100" height="212" rx="8" fill="#1e293b" stroke="#64748b" />
+            <rect x="520" y="28" width="100" height="212" rx="8" fill="#1e293b" stroke="#64748b" />
+            {T568B.map((w, i) => {
+              const y = 46 + i * 25;
+              return (
+                <g key={w.pin}>
+                  <text x="36" y={y + 4} fill="#cbd5e1" fontSize="12" fontFamily="monospace">{w.pin}</text>
+                  <text x="604" y={y + 4} textAnchor="end" fill="#cbd5e1" fontSize="12" fontFamily="monospace">{w.pin}</text>
+                  <line x1="60" y1={y} x2="580" y2={y} stroke={w.striped ? '#f8fafc' : w.color} strokeWidth="8" strokeLinecap="round" />
+                  {w.striped && <line x1="60" y1={y} x2="580" y2={y} stroke={w.color} strokeWidth="8" strokeDasharray="10 10" />}
+                  <rect x="230" y={y - 9} width="180" height="18" rx="4" fill="#0f172a" opacity="0.9" />
+                  <text x="320" y={y + 4} textAnchor="middle" fill="#f1f5f9" fontSize="12">
+                    {w.name} · {w.use}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 text-xs">
+          <Callout tone="emerald" title="¿Qué hilos se usan?">
+            A 10/100 Mbps (como los puertos del hAP lite TC) solo trabajan los pines 1, 2, 3 y 6. A Gigabit se usan los 8. Arma siempre los 8 hilos.
+          </Callout>
+          <Callout tone="sky" title="¿Y el cable cruzado?">
+            Los puertos MikroTik detectan solos el tipo de cable (Auto MDI-X), así que un cable directo T-568B sirve para PC–router y router–router.
+          </Callout>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="text-slate-400 border-b border-slate-700">
+                <th className="py-1.5 pr-3 text-left">Puerto</th>
+                <th className="py-1.5 pr-3 text-left">Rol típico</th>
+                <th className="py-1.5 text-left">Detalle</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800 text-slate-200">
+              <tr>
+                <td className="py-1.5 pr-3 font-mono text-sky-300">ether1</td>
+                <td className="py-1.5 pr-3">WAN (Internet)</td>
+                <td className="py-1.5">En el hAP lite TC viene rotulado “Internet”. Aquí va el cable del módem o del proveedor, con <code>DHCP Client</code>.</td>
+              </tr>
+              <tr>
+                <td className="py-1.5 pr-3 font-mono text-emerald-300">ether2–ether4</td>
+                <td className="py-1.5 pr-3">LAN</td>
+                <td className="py-1.5">Se agregan a <code>bridge1</code> junto con <code>wlan1</code> para formar la red interna.</td>
+              </tr>
+              <tr>
+                <td className="py-1.5 pr-3 font-mono text-amber-300">ether1 (PoE In)</td>
+                <td className="py-1.5 pr-3">Datos + alimentación</td>
+                <td className="py-1.5">En antenas como LDF 5 y OmniTik, ether1 (su único puerto) recibe datos y energía desde un inyector PoE.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <Callout tone="amber" title="Ojo con la alimentación">
+          El hAP lite TC <b>no tiene PoE In</b>: se alimenta por su puerto micro-USB de 5 V. Y recuerda que con <code>No Default Configuration</code> ningún puerto tiene rol: “ether1 = WAN” es una convención que tú configuras.
+        </Callout>
+      </FundCard>
+
+      {/* 4. Ping y TTL */}
+      <FundCard
+        num="4"
+        open={!!open.ping}
+        onToggle={() => toggle('ping')}
+        title="Cómo leer un Ping y el TTL"
+        subtitle="Qué significan SIZE, TIME y TTL, y cómo leer IP > Routes"
+        accent={{ border: 'border-rose-500/50', badge: 'bg-rose-500/20 text-rose-300' }}
+      >
+        <pre className="overflow-x-auto rounded-lg bg-black border border-slate-800 p-3 text-xs font-mono text-slate-200 leading-snug">
+          {`[admin@R1] > ping 192.168.4.1 count=3
+  SEQ HOST                                     SIZE TTL TIME  STATUS
+    0 192.168.4.1                                56  ${ttl} 2ms
+    1 192.168.4.1                                56  ${ttl} 1ms
+    2 192.168.4.1                                56  ${ttl} 1ms
+    sent=3 received=3 packet-loss=0% min-rtt=1ms avg-rtt=1ms max-rtt=2ms`}
+        </pre>
+        <div className="grid gap-2 sm:grid-cols-3 text-xs">
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+            <div className="font-semibold text-rose-200">SIZE (bytes)</div>
+            <div className="text-slate-300 mt-0.5">Tamaño del paquete de prueba. RouterOS envía 56 bytes por defecto; Windows envía 32.</div>
+          </div>
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+            <div className="font-semibold text-rose-200">TIME</div>
+            <div className="text-slate-300 mt-0.5">Lo que tardó el viaje de ida y vuelta, en milisegundos. En un cable de laboratorio suele ser 0–2 ms; un radioenlace agrega algunos ms.</div>
+          </div>
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+            <div className="font-semibold text-rose-200">TTL</div>
+            <div className="text-slate-300 mt-0.5">Contador de saltos. Lo fija el equipo que responde y cada router por el que pasa le resta 1. Si llega a 0, el paquete se descarta (así se cortan los bucles).</div>
+          </div>
+        </div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+            <label className="flex items-center gap-2">
+              Routers en el camino: <b className="font-mono text-rose-300">{routers}</b>
+              <input type="range" min="0" max="3" value={routers} onChange={(e) => setRouters(Number(e.target.value))} className="accent-rose-400" />
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={windows} onChange={(e) => setWindows(e.target.checked)} className="accent-rose-400" />
+              Responde una PC con Windows (empieza en 128)
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="px-2 py-1 rounded bg-sky-900/60 text-sky-200">{windows ? 'PC Windows' : 'Equipo RouterOS / Linux'} (TTL {ttlStart})</span>
+            {Array.from({ length: routers }, (_, i) => (
+              <span key={i} className="flex items-center gap-1.5">
+                <span className="text-slate-500">→</span>
+                <span className="px-2 py-1 rounded bg-slate-800 text-slate-200">Router {i + 1} (−1)</span>
+              </span>
+            ))}
+            <span className="text-slate-500">→</span>
+            <span className="px-2 py-1 rounded bg-rose-900/60 text-rose-200 font-mono">llega con TTL={ttl}</span>
+          </div>
+          <p className="text-xs text-slate-300">
+            Con equipos MikroTik: <b>TTL=64</b> responde un equipo de tu misma red, <b>TTL=63</b> la respuesta pasó por 1 router, <b>TTL=62</b> por 2 routers. El TTL que ves es el de la <i>respuesta</i>, así que cuenta los routers del camino de vuelta.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-white">Cómo leer IP &gt; Routes</div>
+          <div className="overflow-x-auto rounded-lg border border-[#a0a0a0] bg-white">
+            <table className="w-full text-xs border-collapse font-mono">
+              <thead>
+                <tr className="bg-[#e4e4e4] text-[#222]">
+                  <th className="px-2 py-1 text-left font-normal">Flags</th>
+                  <th className="px-2 py-1 text-left font-normal">Dst. Address</th>
+                  <th className="px-2 py-1 text-left font-normal">Gateway</th>
+                  <th className="px-2 py-1 text-left font-normal font-sans">Qué significa</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="text-[#111] border-t border-[#ececec]">
+                  <td className="px-2 py-0.5">DAC</td>
+                  <td className="px-2 py-0.5">192.168.88.0/24</td>
+                  <td className="px-2 py-0.5">bridge1 reachable</td>
+                  <td className="px-2 py-0.5 font-sans">Negro: activa. Red conectada directamente.</td>
+                </tr>
+                <tr className="text-[#111] border-t border-[#ececec]">
+                  <td className="px-2 py-0.5">AS</td>
+                  <td className="px-2 py-0.5">0.0.0.0/0</td>
+                  <td className="px-2 py-0.5">100.64.0.1 reachable ether1</td>
+                  <td className="px-2 py-0.5 font-sans">Negro: estática activa (ruta por defecto).</td>
+                </tr>
+                <tr className="text-[#1d4ed8] border-t border-[#ececec]">
+                  <td className="px-2 py-0.5">S</td>
+                  <td className="px-2 py-0.5">192.168.4.0/24</td>
+                  <td className="px-2 py-0.5">10.0.12.2 unreachable</td>
+                  <td className="px-2 py-0.5 font-sans">Azul: no se usa porque el gateway no es alcanzable (cable cortado, IP mal escrita).</td>
+                </tr>
+                <tr className="text-[#888] border-t border-[#ececec]">
+                  <td className="px-2 py-0.5">S</td>
+                  <td className="px-2 py-0.5">192.168.4.0/24</td>
+                  <td className="px-2 py-0.5">10.0.13.3 reachable ether3</td>
+                  <td className="px-2 py-0.5 font-sans">Gris: válida pero de respaldo (otra ruta tiene menor Distance).</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <Callout tone="rose" title="La regla de oro: mira la letra A">
+            La <b>A</b> (active) indica que el router usa esa ruta. Sin A, la ruta existe pero no se usa. <b>D</b> = dinámica, <b>C</b> = conectada, <b>S</b> = estática, <b>o</b> = OSPF, <b>r</b> = RIP, <b>X</b> = deshabilitada a mano. Los colores son una ayuda visual; la letra A es la que manda.
+          </Callout>
+        </div>
+      </FundCard>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Vista "Equipos del Lab": fichas técnicas de los 4 equipos
+// ---------------------------------------------------------------------------
+const LAB_DEVICES = [
+  {
+    id: 'hap',
+    name: 'hAP lite TC',
+    code: 'RB941-2nD-TC',
+    img: IMG.hap,
+    role: 'Router de laboratorio: borde WAN, anillos de enrutamiento, VLANs y HotSpot.',
+    accent: 'sky',
+    license: 'L4',
+    modules: [1, 2, 3, 5],
+    specs: [
+      ['Puertos', '4 × Fast Ethernet 10/100 (ether1 rotulado “Internet”)'],
+      ['Wi-Fi', 'Solo 2,4 GHz · 802.11b/g/n'],
+      ['Antena', 'Integrada, 1,5 dBi'],
+      ['Alimentación', 'microUSB 5 V (sin PoE In)'],
+      ['Licencia', 'Level 4: puede funcionar como AP (ap-bridge)'],
+    ],
+    note: { tone: 'amber', text: 'No tiene radio de 5 GHz: no sirve para los ejercicios de radioenlace del Módulo 4.' },
+  },
+  {
+    id: 'ldf5',
+    name: 'LDF 5 / LDF 5ac',
+    code: 'RBLDF-5nD / RBLDF-5acD',
+    img: IMG.ldf5,
+    role: 'Alimentador para plato parabólico: extremos de enlaces PtP y estaciones CPE.',
+    accent: 'violet',
+    license: 'L3',
+    modules: [4],
+    specs: [
+      ['Puertos', '1 × Ethernet (ETH1) con PoE In pasivo · LDF 5: 10/100 · LDF 5ac: Gigabit'],
+      ['Banda', '5 GHz · LDF 5: 802.11a/n · LDF 5ac: 802.11a/n/ac'],
+      ['Antena', '9 dBi integrada; montado en un plato, la ganancia total depende del plato'],
+      ['Cadenas', 'Doble cadena (sufijo D del código)'],
+      ['Licencia', 'Level 3: station, station-bridge y bridge PtP (un solo cliente)'],
+    ],
+    note: { tone: 'rose', text: 'Level 3 no admite ap-bridge: no puede ser el nodo central de un PtMP. Revisa el rango PoE en la etiqueta del equipo antes de conectar el inyector.' },
+  },
+  {
+    id: 'omnitik',
+    name: 'OmniTik 5 ac',
+    code: 'RBOmniTikG-5HacD',
+    img: IMG.omnitik,
+    role: 'Nodo central sectorial: AP omnidireccional para varios CPE en PtMP.',
+    accent: 'emerald',
+    license: 'L4',
+    modules: [4],
+    specs: [
+      ['Puertos', '5 × Gigabit Ethernet (ether1 con PoE In)'],
+      ['Banda', '5 GHz · 802.11a/n/ac'],
+      ['Antena', 'Omnidireccional integrada, 7,5 dBi'],
+      ['Licencia', 'Level 4: ap-bridge para PtMP'],
+    ],
+    note: { tone: 'emerald', text: 'Desmarca Default Forward en wlan1 para que los CPE no se vean entre sí.' },
+  },
+  {
+    id: 'crs109',
+    name: 'CRS109-8G-1S-2HnD-IN',
+    code: 'Cloud Router Switch (familia CRS1xx)',
+    img: IMG.crs109,
+    role: 'Switch gestionable con Wi-Fi: puertos de acceso y troncal 802.1Q del Módulo 3.',
+    accent: 'amber',
+    license: 'L5',
+    modules: [3],
+    specs: [
+      ['Puertos', '8 × Gigabit Ethernet + 1 × SFP'],
+      ['Wi-Fi', '2,4 GHz · 802.11b/g/n (VAPs en ap-bridge por VLAN)'],
+      ['VLAN método 1', 'Bridge VLAN Filtering: lo procesa la CPU (en CRS1xx no se acelera por hardware)'],
+      ['VLAN método 2', 'Switch Chip (Ingress VLAN Translation, Egress VLAN Tag, Switch VLAN): por hardware'],
+      ['Licencia', 'Level 5'],
+    ],
+    note: { tone: 'sky', text: 'El apunte original escribe “15” en lugar de “1S”: el modelo correcto es CRS109-8G-1S-2HnD-IN (1 puerto SFP). No mezcles los dos métodos VLAN en el mismo bridge.' },
+  },
+];
+
+const ACCENTS = {
+  sky: { border: 'hover:border-sky-500/60', text: 'text-sky-300', chip: 'bg-sky-500/15 text-sky-300 border-sky-500/40' },
+  violet: { border: 'hover:border-violet-500/60', text: 'text-violet-300', chip: 'bg-violet-500/15 text-violet-300 border-violet-500/40' },
+  emerald: { border: 'hover:border-emerald-500/60', text: 'text-emerald-300', chip: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' },
+  amber: { border: 'hover:border-amber-500/60', text: 'text-amber-300', chip: 'bg-amber-500/15 text-amber-300 border-amber-500/40' },
+};
+const NOTE_TONES = {
+  amber: 'border-amber-800/60 bg-amber-950/40 text-amber-100',
+  rose: 'border-rose-800/60 bg-rose-950/40 text-rose-100',
+  emerald: 'border-emerald-800/60 bg-emerald-950/40 text-emerald-100',
+  sky: 'border-sky-800/60 bg-sky-950/40 text-sky-100',
+};
+
+function EquiposView({ onOpenModule }) {
+  const [broken, setBroken] = useState({});
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-2">
+        <h1 className="text-2xl font-bold text-white">Equipos del Lab</h1>
+        <p className="text-sm text-slate-300 max-w-3xl">
+          Las 4 fichas resumen lo que necesitas saber antes de conectar cada equipo: puertos, banda, alimentación y nivel de licencia. La licencia decide qué modos inalámbricos puedes usar.
+        </p>
+        <div className="flex flex-wrap gap-2 pt-1 text-xs">
+          <span className="px-2.5 py-1 rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-200"><b>L3</b> · solo cliente: station, station-bridge, bridge PtP</span>
+          <span className="px-2.5 py-1 rounded-md border border-sky-500/40 bg-sky-500/10 text-sky-200"><b>L4</b> · AP: ap-bridge para varios clientes</span>
+          <span className="px-2.5 py-1 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-200"><b>L5</b> · AP y más capacidad (túneles, usuarios)</span>
+        </div>
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {LAB_DEVICES.map((d) => {
+          const a = ACCENTS[d.accent];
+          return (
+            <article key={d.id} className={`rounded-xl border border-slate-800 bg-slate-900/70 p-4 flex flex-col gap-3 transition ${a.border}`}>
+              <div className="flex gap-4">
+                <div className="w-24 h-24 shrink-0 rounded-lg bg-white flex items-center justify-center overflow-hidden">
+                  {broken[d.id] ? (
+                    <span className="px-2 text-center text-xs text-slate-500">Sin imagen<br />{d.img.split('/').pop()}</span>
+                  ) : (
+                    <img src={d.img} alt={d.name} className="max-w-full max-h-full object-contain p-1" onError={() => setBroken((b) => ({ ...b, [d.id]: true }))} />
+                  )}
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-white">{d.name}</h2>
+                    <span className={`text-xs font-mono px-1.5 py-0.5 rounded border ${a.chip}`}>{d.license}</span>
+                  </div>
+                  <div className={`text-xs font-mono ${a.text}`}>{d.code}</div>
+                  <p className="text-xs text-slate-300">{d.role}</p>
+                </div>
+              </div>
+
+              <dl className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950 text-xs">
+                {d.specs.map(([k, v]) => (
+                  <div key={k} className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2 px-3 py-1.5">
+                    <dt className="text-slate-400">{k}</dt>
+                    <dd className="text-slate-100">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div className={`rounded-lg border px-3 py-2 text-xs ${NOTE_TONES[d.note.tone]}`}>{d.note.text}</div>
+
+              <div className="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-slate-400">Se usa en:</span>
+                {d.modules.map((m) => (
+                  <button key={m} type="button" onClick={() => onOpenModule(m)} className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+                    Módulo {m}
+                  </button>
+                ))}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Componente principal de la Vista Previa JSX
 // ---------------------------------------------------------------------------
 export default function MikroTikLabPreview() {
@@ -1619,6 +2165,7 @@ export default function MikroTikLabPreview() {
   });
   const [checkedDiag, setCheckedDiag] = useState({});
   const [copiedMsg, setCopiedMsg] = useState('');
+  const [ripScenario, setRipScenario] = useState('topo-m2-triangle');
 
   const allLessons = useMemo(
     () => MODULES.flatMap((m) => m.lessons.map((l) => ({ ...l, module: m }))),
@@ -1687,6 +2234,9 @@ export default function MikroTikLabPreview() {
           <nav className="flex flex-wrap items-center gap-1.5 text-xs">
             {[
               { id: 'home', label: 'Inicio' },
+              { id: 'fundamentos', label: 'Fundamentos (Desde 0)' },
+              { id: 'equipos', label: 'Equipos del Lab' },
+              { id: 'glossary', label: 'Glosario Técnico' },
               { id: 'search', label: 'Buscar' },
               { id: 'bookmarks', label: `Marcadores (${bookmarks.length})` },
               { id: 'admin', label: 'Admin (Vista previa)' },
@@ -1709,6 +2259,29 @@ export default function MikroTikLabPreview() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        {/* FUNDAMENTOS (DESDE 0) */}
+        {route.view === 'fundamentos' && <FundamentosView />}
+
+        {/* EQUIPOS DEL LAB */}
+        {route.view === 'equipos' && (
+          <EquiposView
+            onOpenModule={(id) => {
+              const mod = MODULES.find((m) => m.id === id);
+              if (mod) setRoute({ view: 'module', moduleId: id, lessonId: mod.lessons[0].id });
+            }}
+          />
+        )}
+
+        {/* GLOSARIO TÉCNICO */}
+        {route.view === 'glossary' && (
+          <LabGlossary
+            onOpenModule={(id) => {
+              const mod = MODULES.find((m) => m.id === id);
+              if (mod) setRoute({ view: 'module', moduleId: id, lessonId: mod.lessons[0].id });
+            }}
+          />
+        )}
+
         {/* HOME */}
         {route.view === 'home' && (
           <div className="space-y-6">
@@ -1884,8 +2457,45 @@ export default function MikroTikLabPreview() {
               </div>
             </section>
 
+            {/* Selector rápido Triángulo 3R vs Anillo 4R en la lección RIP v2 */}
+            {activeLesson.id === 'm2-rip-v1-v2' && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300">
+                  Escenario práctico de RIP v2 en el simulador:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRipScenario('topo-m2-triangle')}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                      ripScenario === 'topo-m2-triangle'
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    Topología Triángulo 3 Routers (192.168.100.0/24)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRipScenario('topo-m2-ring')}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                      ripScenario === 'topo-m2-ring'
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    Topología Anillo 4 Routers (160.160.0.0)
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Simulador de topología estilo Packet Tracer (motor en TopologySimulator.jsx + simEngine.js) */}
-            <TopologySimulator key={activeLesson.id} scenarioId={activeLesson.scenarioId} lessonId={activeLesson.id} />
+            <TopologySimulator
+              key={`${activeLesson.id}-${activeLesson.id === 'm2-rip-v1-v2' ? ripScenario : activeLesson.scenarioId}`}
+              scenarioId={activeLesson.id === 'm2-rip-v1-v2' ? ripScenario : activeLesson.scenarioId}
+              lessonId={activeLesson.id}
+            />
 
             {/* Pestañas WinBox / CLI */}
             <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-4">
@@ -1961,8 +2571,12 @@ export default function MikroTikLabPreview() {
             {activeLesson.interactiveTool === 'vlsm' && <VlsmAndRouteTool />}
             {activeLesson.interactiveTool === 'routing-sim' && <RingRoutingSimulator />}
             {activeLesson.interactiveTool === 'vlan-matrix' && <CrsVlanMatrixTool />}
-            {activeLesson.interactiveTool === 'rf-calc' && <RfAndCcqTool />}
+            {activeLesson.interactiveTool === 'rf-calc' && activeLesson.module.id !== 4 && <RfAndCcqTool />}
+            {activeLesson.module.id === 4 && <RadioenlacesLab lessonId={activeLesson.id} />}
             {activeLesson.interactiveTool === 'hotspot-qr' && <HotspotQrGeneratorTool />}
+
+            {/* Glosario técnico compacto del módulo actual */}
+            <LabGlossary moduleId={activeLesson.module.id} compact />
 
             {/* Checklist interactivo de diagnóstico */}
             <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
