@@ -44,7 +44,6 @@ export const IMG = {
   hap: '/equipos/hap-lite.webp',
   ldf5: '/equipos/ldf5.webp',
   omnitik: '/equipos/omnitik.webp',
-  crs109: '/equipos/crs109.webp',
 };
 
 const link = (id, a, ap, b, bp, kind = 'eth', extra = {}) => ({ id, a: { dev: a, port: ap }, b: { dev: b, port: bp }, kind, ...extra });
@@ -303,7 +302,7 @@ export const SCENARIOS = {
 
   'topo-m3-vlan': {
     id: 'topo-m3-vlan',
-    title: 'Router troncal 802.1Q + CRS109-8G-1S-2HnD-IN',
+    title: 'Router Troncal 802.1Q + hAP lite TC (Bridge VLAN Filtering)',
     core: 'rv',
     protocols: ['static'],
     devices: [
@@ -328,11 +327,11 @@ export const SCENARIOS = {
         firewall: { isolate: ['VLAN1001', 'VLAN1002', 'VLAN1003'], list: 'VLANS' },
       },
       {
-        id: 'crs',
+        id: 'sw_hap',
         kind: 'switch',
-        identity: 'CRS109',
-        model: 'CRS109-8G-1S-2HnD-IN',
-        img: IMG.crs109,
+        identity: 'R2-VLAN-SW',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
         x: 560,
         y: 240,
         ifaces: [],
@@ -340,8 +339,8 @@ export const SCENARIOS = {
         bridge: {
           name: 'SWITCH',
           vlanFiltering: true,
-          ports: ['ether1', 'ether5', 'ether7', 'ether8'],
-          pvid: { ether1: 1, ether5: 1001, ether7: 1002, ether8: 1003 },
+          ports: ['ether1', 'ether2', 'ether3', 'ether4'],
+          pvid: { ether1: 1, ether2: 1001, ether3: 1002, ether4: 1003 },
           tagged: { ether1: [1001, 1002, 1003] },
         },
       },
@@ -351,16 +350,179 @@ export const SCENARIOS = {
     ],
     links: [
       link('l-wan', 'inet', 'ISP', 'rv', 'ether4'),
-      link('l-trunk', 'rv', 'ether1', 'crs', 'ether1', 'trunk'),
-      link('l-v1', 'crs', 'ether5', 'pc1001', 'eth0'),
-      link('l-v2', 'crs', 'ether7', 'pc1002', 'eth0'),
-      link('l-v3', 'crs', 'ether8', 'pc1003', 'eth0'),
+      link('l-trunk', 'rv', 'ether1', 'sw_hap', 'ether1', 'trunk'),
+      link('l-v1', 'sw_hap', 'ether2', 'pc1001', 'eth0'),
+      link('l-v2', 'sw_hap', 'ether3', 'pc1002', 'eth0'),
+      link('l-v3', 'sw_hap', 'ether4', 'pc1003', 'eth0'),
     ],
   },
 
-  'topo-m4-ptmp': {
-    id: 'topo-m4-ptmp',
-    title: 'Laboratorio PtP LDF 5 (5180 MHz) + PtMP OmniTik (5745 MHz) · Red 10.0.0.1–.7/24',
+  'topo-m4-ptp-sin-vlan': {
+    id: 'topo-m4-ptp-sin-vlan',
+    title: '4.1 PtP LDF 5 (5180 MHz) sin VLANs entre PROVEEDOR y ROUTER_LOCAL (10.0.0.0/24)',
+    core: 'prov',
+    protocols: ['static'],
+    devices: [
+      cloud(80, 105),
+      {
+        id: 'prov',
+        kind: 'router',
+        identity: 'PROVEEDOR',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 300,
+        y: 105,
+        primary: '10.0.0.1',
+        ifaces: [
+          ifc('ether4', '100.64.0.2', 24, ['ether4'], { comment: 'WAN' }),
+          ifc('ether1', '10.0.0.1', 24, ['ether1'], { comment: 'LAN 10.0.0.0/24' }),
+        ],
+        staticRoutes: [sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, comment: 'ISP' })],
+        nat: { outIface: 'ether4' },
+      },
+      {
+        id: 'em1',
+        kind: 'antenna',
+        identity: 'EMISOR',
+        model: 'LDF 5 (RBLDF-5nD)',
+        img: IMG.ldf5,
+        x: 560,
+        y: 105,
+        primary: '10.0.0.2',
+        ifaces: [ifc('bridge1', '10.0.0.2', 24, null)],
+        bridge: { name: 'bridge1', ports: ['ether1', 'wlan1'] },
+        wireless: { wlan1: { mode: 'bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'rec1',
+        kind: 'antenna',
+        identity: 'RECEPTOR',
+        model: 'LDF 5 (RBLDF-5nD)',
+        img: IMG.ldf5,
+        x: 830,
+        y: 105,
+        primary: '10.0.0.3',
+        ifaces: [ifc('bridge1', '10.0.0.3', 24, null)],
+        bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
+        wireless: { wlan1: { mode: 'station-bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'rlocal',
+        kind: 'router',
+        identity: 'ROUTER_LOCAL',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 560,
+        y: 350,
+        primary: '10.0.0.6',
+        ifaces: [ifc('bridge1', '10.0.0.6', 24, null, { comment: 'Bridge L2 Local' })],
+        bridge: { name: 'bridge1', ports: ['ether1', 'ether2', 'ether3'] },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'Gateway PROVEEDOR' })],
+      },
+      host('pc1', 'PC1', 'pc', 240, 290, '10.0.0.10', '10.0.0.1'),
+      host('pc2', 'PC2', 'pc', 240, 405, '10.0.0.20', '10.0.0.1'),
+    ],
+    links: [
+      link('l-wan', 'inet', 'ISP', 'prov', 'ether4'),
+      link('l-pe', 'prov', 'ether1', 'em1', 'ether1'),
+      link('l-ptp', 'em1', 'wlan1', 'rec1', 'wlan1', 'wifi', { rf: { signal: -56, ccq: 97, rate: '144Mbps' } }),
+      link('l-rl', 'rec1', 'ether1', 'rlocal', 'ether1'),
+      link('l-pc1', 'rlocal', 'ether2', 'pc1', 'eth0'),
+      link('l-pc2', 'rlocal', 'ether3', 'pc2', 'eth0'),
+    ],
+  },
+
+  'topo-m4-ptp-vlan': {
+    id: 'topo-m4-ptp-vlan',
+    title: '4.2 PtP LDF 5 (5180 MHz) con VLAN 10 y VLAN 20 entre PROVEEDOR y ROUTER_LOCAL',
+    core: 'prov',
+    protocols: ['static'],
+    devices: [
+      cloud(80, 105),
+      {
+        id: 'prov',
+        kind: 'router',
+        identity: 'PROVEEDOR',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 300,
+        y: 105,
+        primary: '10.0.0.1',
+        ifaces: [
+          ifc('ether4', '100.64.0.2', 24, ['ether4'], { comment: 'WAN' }),
+          ifc('ether1', '10.0.0.1', 24, ['ether1'], { comment: 'Gestión Radios L2' }),
+          ifc('VLAN10', '10.10.0.1', 24, ['ether1'], { vlan: 10, comment: 'Gateway VLAN 10' }),
+          ifc('VLAN20', '10.20.0.1', 24, ['ether1'], { vlan: 20, comment: 'Gateway VLAN 20' }),
+        ],
+        staticRoutes: [sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, comment: 'ISP' })],
+        nat: { outIface: 'ether4' },
+        firewall: { isolate: ['VLAN10', 'VLAN20'], list: 'VLANS' },
+      },
+      {
+        id: 'em1',
+        kind: 'antenna',
+        identity: 'EMISOR',
+        model: 'LDF 5 (RBLDF-5nD)',
+        img: IMG.ldf5,
+        x: 560,
+        y: 105,
+        primary: '10.0.0.2',
+        ifaces: [ifc('bridge1', '10.0.0.2', 24, null)],
+        bridge: { name: 'bridge1', ports: ['ether1', 'wlan1'] },
+        wireless: { wlan1: { mode: 'bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'rec1',
+        kind: 'antenna',
+        identity: 'RECEPTOR',
+        model: 'LDF 5 (RBLDF-5nD)',
+        img: IMG.ldf5,
+        x: 830,
+        y: 105,
+        primary: '10.0.0.3',
+        ifaces: [ifc('bridge1', '10.0.0.3', 24, null)],
+        bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
+        wireless: { wlan1: { mode: 'station-bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'rlocal',
+        kind: 'router',
+        identity: 'ROUTER_LOCAL',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 560,
+        y: 350,
+        primary: '10.0.0.6',
+        ifaces: [ifc('bridge1', '10.0.0.6', 24, ['ether1'], { comment: 'Gestión Switch VLAN' })],
+        bridge: {
+          name: 'bridge1',
+          vlanFiltering: true,
+          ports: ['ether1', 'ether2', 'ether3'],
+          pvid: { ether1: 1, ether2: 10, ether3: 20 },
+          tagged: { ether1: [10, 20] },
+        },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      host('pc_v10', 'PC-VLAN10', 'pc', 240, 290, '10.10.0.10', '10.10.0.1'),
+      host('pc_v20', 'PC-VLAN20', 'pc', 240, 405, '10.20.0.10', '10.20.0.1'),
+    ],
+    links: [
+      link('l-wan', 'inet', 'ISP', 'prov', 'ether4'),
+      link('l-pe', 'prov', 'ether1', 'em1', 'ether1', 'trunk'),
+      link('l-ptp', 'em1', 'wlan1', 'rec1', 'wlan1', 'wifi', { rf: { signal: -56, ccq: 97, rate: '144Mbps' } }),
+      link('l-rl', 'rec1', 'ether1', 'rlocal', 'ether1', 'trunk'),
+      link('l-v10', 'rlocal', 'ether2', 'pc_v10', 'eth0'),
+      link('l-v20', 'rlocal', 'ether3', 'pc_v20', 'eth0'),
+    ],
+  },
+
+  'topo-m4-ptmp-sin-vlan': {
+    id: 'topo-m4-ptmp-sin-vlan',
+    title: '4.3 PtMP OmniTik (5745 MHz) + LDF 5 sin VLANs (10.0.0.0/24)',
     core: 'prov',
     protocols: ['static'],
     devices: [
@@ -376,15 +538,10 @@ export const SCENARIOS = {
         primary: '10.0.0.1',
         ifaces: [
           ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN' }),
-          ifc('bridge1', '10.0.0.1', 24, null, { comment: 'LAN Troncal + Servidor .7' }),
+          ifc('ether2', '10.0.0.1', 24, ['ether2'], { comment: 'LAN 10.0.0.0/24' }),
         ],
-        bridge: { name: 'bridge1', ports: ['ether2', 'ether3'] },
         staticRoutes: [sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, comment: 'ISP' })],
         nat: { outIface: 'ether1' },
-      },
-      {
-        ...host('srv', 'FTP-ISSABEL', 'pc', 195, 245, '10.0.0.7', '10.0.0.1'),
-        model: 'Servidor FTP / Issabel PBX',
       },
       {
         id: 'em1',
@@ -434,8 +591,8 @@ export const SCENARIOS = {
         identity: 'RECEPTOR2-CPE',
         model: 'LDF 5 (RBLDF-5nD)',
         img: IMG.ldf5,
-        x: 605,
-        y: 395,
+        x: 615,
+        y: 380,
         primary: '10.0.0.5',
         ifaces: [ifc('bridge1', '10.0.0.5', 24, null)],
         bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
@@ -445,28 +602,146 @@ export const SCENARIOS = {
       {
         id: 'rlocal',
         kind: 'router',
-        identity: 'ROUTER-LOCAL',
+        identity: 'ROUTER_LOCAL',
         model: 'hAP lite TC (RB941-2nD-TC)',
         img: IMG.hap,
-        x: 355,
-        y: 395,
+        x: 365,
+        y: 355,
         primary: '10.0.0.6',
         ifaces: [ifc('bridge1', '10.0.0.6', 24, null, { comment: 'Bridge L2 + Wi-Fi 2.4GHz' })],
         bridge: { name: 'bridge1', ports: ['ether1', 'ether2', 'wlan1'] },
         wireless: { wlan1: { mode: 'ap-bridge', ssid: 'WIFI-LOCAL', band: '2ghz-b/g/n', freq: 2412, width: '20mhz' } },
         staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'Gateway PROVEEDOR' })],
       },
-      host('cli_local', 'PC-Local', 'pc', 100, 395, '10.0.0.20', '10.0.0.1'),
+      host('pc_local', 'PC-Local', 'pc', 110, 285, '10.0.0.10', '10.0.0.1'),
+      host('mov_local', 'Movil-Local', 'phone', 110, 405, '10.0.0.20', '10.0.0.1', 'wlan0'),
     ],
     links: [
       link('l-wan', 'inet', 'ISP', 'prov', 'ether1'),
-      link('l-srv', 'prov', 'ether3', 'srv', 'eth0'),
       link('l-pe', 'prov', 'ether2', 'em1', 'ether1'),
       link('l-ptp', 'em1', 'wlan1', 'rec1', 'wlan1', 'wifi', { rf: { signal: -58, ccq: 95, rate: '130Mbps' } }),
       link('l-ro', 'rec1', 'ether1', 'omni', 'ether2'),
       link('l-c1', 'omni', 'wlan1', 'cpe1', 'wlan1', 'wifi', { rf: { signal: -64, ccq: 90, rate: '104Mbps' } }),
       link('l-rl', 'cpe1', 'ether1', 'rlocal', 'ether1'),
-      link('l-lan', 'rlocal', 'ether2', 'cli_local', 'eth0'),
+      link('l-pc', 'rlocal', 'ether2', 'pc_local', 'eth0'),
+      link('l-mov', 'rlocal', 'wlan1', 'mov_local', 'wlan0', 'wifi', { rf: { signal: -54, ccq: 95, rate: '65Mbps' } }),
+    ],
+  },
+
+  'topo-m4-ptmp-vlan': {
+    id: 'topo-m4-ptmp-vlan',
+    title: '4.4 PtMP OmniTik (5745 MHz) + LDF 5 con VLAN 10 y VLAN 20',
+    core: 'prov',
+    protocols: ['static'],
+    devices: [
+      cloud(80, 95),
+      {
+        id: 'prov',
+        kind: 'router',
+        identity: 'PROVEEDOR',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 295,
+        y: 95,
+        primary: '10.0.0.1',
+        ifaces: [
+          ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN' }),
+          ifc('ether2', '10.0.0.1', 24, ['ether2'], { comment: 'Gestión Radios L2' }),
+          ifc('VLAN10', '10.10.0.1', 24, ['ether2'], { vlan: 10, comment: 'Gateway VLAN 10' }),
+          ifc('VLAN20', '10.20.0.1', 24, ['ether2'], { vlan: 20, comment: 'Gateway VLAN 20' }),
+        ],
+        staticRoutes: [sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, comment: 'ISP' })],
+        nat: { outIface: 'ether1' },
+        firewall: { isolate: ['VLAN10', 'VLAN20'], list: 'VLANS' },
+      },
+      {
+        id: 'em1',
+        kind: 'antenna',
+        identity: 'EMISOR1',
+        model: 'LDF 5 (RBLDF-5nD)',
+        img: IMG.ldf5,
+        x: 550,
+        y: 95,
+        primary: '10.0.0.2',
+        ifaces: [ifc('bridge1', '10.0.0.2', 24, null)],
+        bridge: { name: 'bridge1', ports: ['ether1', 'wlan1'] },
+        wireless: { wlan1: { mode: 'bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'rec1',
+        kind: 'antenna',
+        identity: 'RECEPTOR1',
+        model: 'LDF 5 (RBLDF-5nD)',
+        img: IMG.ldf5,
+        x: 835,
+        y: 95,
+        primary: '10.0.0.3',
+        ifaces: [ifc('bridge1', '10.0.0.3', 24, null)],
+        bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
+        wireless: { wlan1: { mode: 'station-bridge', ssid: 'ENLACE_TRONCAL', band: '5ghz-a/n', freq: 5180, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'omni',
+        kind: 'antenna',
+        identity: 'OMNITIK',
+        model: 'OmniTIK 5 ac (RBOmniTikG-5HacD)',
+        img: IMG.omnitik,
+        x: 835,
+        y: 265,
+        primary: '10.0.0.4',
+        ifaces: [ifc('bridge1', '10.0.0.4', 24, null)],
+        bridge: { name: 'bridge1', ports: ['ether2', 'wlan1'], isolatedPorts: ['wlan1'] },
+        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'OMNITIK_PTMP', band: '5ghz-a/n/ac', freq: 5745, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'cpe1',
+        kind: 'antenna',
+        identity: 'RECEPTOR2-CPE',
+        model: 'LDF 5 (RBLDF-5nD)',
+        img: IMG.ldf5,
+        x: 615,
+        y: 380,
+        primary: '10.0.0.5',
+        ifaces: [ifc('bridge1', '10.0.0.5', 24, null)],
+        bridge: { name: 'bridge1', ports: ['wlan1', 'ether1'] },
+        wireless: { wlan1: { mode: 'station-bridge', ssid: 'OMNITIK_PTMP', band: '5ghz-a/n', freq: 5745, width: '20/40mhz-Ce' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      {
+        id: 'rlocal',
+        kind: 'router',
+        identity: 'ROUTER_LOCAL',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 365,
+        y: 355,
+        primary: '10.0.0.6',
+        ifaces: [ifc('bridge1', '10.0.0.6', 24, ['ether1'], { comment: 'Gestión Switch/AP VLAN' })],
+        bridge: {
+          name: 'bridge1',
+          vlanFiltering: true,
+          ports: ['ether1', 'ether2', 'wlan1'],
+          pvid: { ether1: 1, ether2: 10, wlan1: 20 },
+          tagged: { ether1: [10, 20] },
+        },
+        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'WIFI-VLAN20', band: '2ghz-b/g/n', freq: 2412, width: '20mhz' } },
+        staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true })],
+      },
+      host('pc_v10', 'PC-VLAN10', 'pc', 110, 285, '10.10.0.10', '10.10.0.1'),
+      host('mov_v20', 'Movil-VLAN20', 'phone', 110, 405, '10.20.0.20', '10.20.0.1', 'wlan0'),
+    ],
+    links: [
+      link('l-wan', 'inet', 'ISP', 'prov', 'ether1'),
+      link('l-pe', 'prov', 'ether2', 'em1', 'ether1', 'trunk'),
+      link('l-ptp', 'em1', 'wlan1', 'rec1', 'wlan1', 'wifi', { rf: { signal: -58, ccq: 95, rate: '130Mbps' } }),
+      link('l-ro', 'rec1', 'ether1', 'omni', 'ether2'),
+      link('l-c1', 'omni', 'wlan1', 'cpe1', 'wlan1', 'wifi', { rf: { signal: -64, ccq: 90, rate: '104Mbps' } }),
+      link('l-rl', 'cpe1', 'ether1', 'rlocal', 'ether1', 'trunk'),
+      link('l-v10', 'rlocal', 'ether2', 'pc_v10', 'eth0'),
+      link('l-v20', 'rlocal', 'wlan1', 'mov_v20', 'wlan0', 'wifi', { rf: { signal: -54, ccq: 95, rate: '65Mbps' } }),
     ],
   },
 
@@ -502,6 +777,52 @@ export const SCENARIOS = {
       link('l-wifi', 'hs', 'wlan1', 'movil', 'wlan0', 'wifi', { rf: { signal: -55, ccq: 94, rate: '65Mbps' } }),
     ],
   },
+
+  'topo-m6-voip': {
+    id: 'topo-m6-voip',
+    title: 'VoIP con VirtualBox (Linux / Issabel PBX) y Softphones Linphone (192.168.10.0/24)',
+    core: 'rlab',
+    protocols: ['static'],
+    devices: [
+      cloud(110, 235),
+      {
+        id: 'rlab',
+        kind: 'router',
+        identity: 'Router-Lab',
+        model: 'hAP lite TC (RB941-2nD-TC)',
+        img: IMG.hap,
+        x: 390,
+        y: 235,
+        primary: '192.168.10.1',
+        ifaces: [
+          ifc('ether1', '100.64.0.2', 24, ['ether1'], { comment: 'WAN (DHCP Client)' }),
+          ifc('bridge1', '192.168.10.1', 24, null, { comment: 'LAN VoIP 192.168.10.0/24' }),
+        ],
+        bridge: { name: 'bridge1', ports: ['ether2', 'ether3', 'wlan1'] },
+        wireless: { wlan1: { mode: 'ap-bridge', ssid: 'VOIP-LAB', band: '2ghz-b/g/n', freq: 2412, width: '20mhz' } },
+        staticRoutes: [sr('0.0.0.0/0', '100.64.0.1', 1, { keep: true, checkGateway: true, comment: 'WAN' })],
+        nat: { outIface: 'ether1' },
+      },
+      {
+        ...host('vm_pbx', 'VM-Issabel-PBX', 'pc', 760, 95, '192.168.10.10', '192.168.10.1'),
+        model: 'VirtualBox (Bridged) · Linux + Issabel PBX',
+      },
+      {
+        ...host('pc_lin', 'PC-Linphone', 'pc', 760, 235, '192.168.10.20', '192.168.10.1'),
+        model: 'PC Softphone Linphone (Ext SIP 100)',
+      },
+      {
+        ...host('mov_lin', 'Movil-Linphone', 'phone', 760, 375, '192.168.10.30', '192.168.10.1', 'wlan0'),
+        model: 'Móvil Softphone Linphone (Ext SIP 101)',
+      },
+    ],
+    links: [
+      link('l-wan', 'inet', 'ISP', 'rlab', 'ether1'),
+      link('l-pbx', 'rlab', 'ether2', 'vm_pbx', 'eth0'),
+      link('l-pc', 'rlab', 'ether3', 'pc_lin', 'eth0'),
+      link('l-mov', 'rlab', 'wlan1', 'mov_lin', 'wlan0', 'wifi', { rf: { signal: -53, ccq: 96, rate: '72.2Mbps' } }),
+    ],
+  },
 };
 
 export const DEFAULT_OPTS = {
@@ -515,45 +836,121 @@ export const DEFAULT_OPTS = {
 
 const NORM = {};
 export function getScenario(id, opts = DEFAULT_OPTS) {
-  const cpeL3 = id === 'topo-m4-ptmp' && !!opts?.cpeL3Mode;
+  const cpeL3 = String(id).startsWith('topo-m4-') && !!opts?.cpeL3Mode;
   const cacheKey = cpeL3 ? `${id}:l3` : id;
   if (NORM[cacheKey]) return NORM[cacheKey];
   const sc = SCENARIOS[id];
   if (!sc) return null;
-  const rawDevices = cpeL3
-    ? sc.devices.map((d) => {
-        if (d.id === 'cpe1') {
-          return {
-            ...d,
-            bridge: null,
-            ifaces: [
-              ifc('wlan1', '10.0.0.5', 24, ['wlan1'], { comment: 'WAN RF (mode=station)' }),
-              ifc('ether1', '192.168.50.1', 24, ['ether1'], { comment: 'LAN hacia ROUTER-LOCAL' }),
-            ],
-            wireless: { wlan1: { ...d.wireless.wlan1, mode: 'station' } },
-            staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'WAN RF' })],
-            nat: { outIface: 'wlan1' },
-          };
-        }
-        if (d.id === 'rlocal') {
-          return {
-            ...d,
-            primary: '192.168.88.1',
-            bridge: { name: 'bridge1', ports: ['ether2', 'wlan1'] },
-            ifaces: [
-              ifc('ether1', '192.168.50.2', 24, ['ether1'], { comment: 'WAN hacia RECEPTOR2-CPE' }),
-              ifc('bridge1', '192.168.88.1', 24, null, { comment: 'LAN + Wi-Fi 2.4GHz' }),
-            ],
-            staticRoutes: [sr('0.0.0.0/0', '192.168.50.1', 1, { keep: true, comment: 'Gateway RECEPTOR2-CPE' })],
-            nat: { outIface: 'ether1' },
-          };
-        }
-        if (d.id === 'cli_local') {
-          return host('cli_local', 'PC-Local', 'pc', d.x, d.y, '192.168.88.10', '192.168.88.1');
-        }
-        return d;
-      })
-    : sc.devices;
+  let rawDevices = sc.devices;
+  if (cpeL3 && id === 'topo-m4-ptp-sin-vlan') {
+    rawDevices = sc.devices.map((d) => {
+      if (d.id === 'rec1') {
+        return {
+          ...d,
+          bridge: null,
+          ifaces: [
+            ifc('wlan1', '10.0.0.3', 24, ['wlan1'], { comment: 'WAN RF (mode=station)' }),
+            ifc('ether1', '192.168.50.1', 24, ['ether1'], { comment: 'LAN hacia ROUTER_LOCAL' }),
+          ],
+          wireless: { wlan1: { ...d.wireless.wlan1, mode: 'station' } },
+          staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'WAN RF' })],
+          nat: { outIface: 'wlan1' },
+        };
+      }
+      if (d.id === 'rlocal') {
+        return {
+          ...d,
+          primary: '192.168.88.1',
+          bridge: { name: 'bridge1', ports: ['ether2', 'ether3'] },
+          ifaces: [
+            ifc('ether1', '192.168.50.2', 24, ['ether1'], { comment: 'WAN hacia RECEPTOR' }),
+            ifc('bridge1', '192.168.88.1', 24, null, { comment: 'LAN Local' }),
+          ],
+          staticRoutes: [sr('0.0.0.0/0', '192.168.50.1', 1, { keep: true, comment: 'Gateway RECEPTOR' })],
+          nat: { outIface: 'ether1' },
+        };
+      }
+      if (d.id === 'pc1') {
+        return host('pc1', 'PC1', 'pc', d.x, d.y, '192.168.88.10', '192.168.88.1');
+      }
+      if (d.id === 'pc2') {
+        return host('pc2', 'PC2', 'pc', d.x, d.y, '192.168.88.20', '192.168.88.1');
+      }
+      return d;
+    });
+  } else if (cpeL3 && id === 'topo-m4-ptp-vlan') {
+    // En 4.2 PtP + VLANs: RECEPTOR pasa a mode=station L3 sin bridge, interrumpiendo el tronco 802.1Q hacia ROUTER_LOCAL
+    rawDevices = sc.devices.map((d) => {
+      if (d.id === 'rec1') {
+        return {
+          ...d,
+          bridge: null,
+          ifaces: [
+            ifc('wlan1', '10.0.0.3', 24, ['wlan1'], { comment: 'WAN RF (mode=station)' }),
+            ifc('ether1', '192.168.50.1', 24, ['ether1'], { comment: 'LAN L3 (corta trunk 802.1Q)' }),
+          ],
+          wireless: { wlan1: { ...d.wireless.wlan1, mode: 'station' } },
+          staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'WAN RF' })],
+          nat: { outIface: 'wlan1' },
+        };
+      }
+      return d;
+    });
+  } else if (cpeL3 && id === 'topo-m4-ptmp-sin-vlan') {
+    rawDevices = sc.devices.map((d) => {
+      if (d.id === 'cpe1') {
+        return {
+          ...d,
+          bridge: null,
+          ifaces: [
+            ifc('wlan1', '10.0.0.5', 24, ['wlan1'], { comment: 'WAN RF (mode=station)' }),
+            ifc('ether1', '192.168.50.1', 24, ['ether1'], { comment: 'LAN hacia ROUTER_LOCAL' }),
+          ],
+          wireless: { wlan1: { ...d.wireless.wlan1, mode: 'station' } },
+          staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'WAN RF' })],
+          nat: { outIface: 'wlan1' },
+        };
+      }
+      if (d.id === 'rlocal') {
+        return {
+          ...d,
+          primary: '192.168.88.1',
+          bridge: { name: 'bridge1', ports: ['ether2', 'wlan1'] },
+          ifaces: [
+            ifc('ether1', '192.168.50.2', 24, ['ether1'], { comment: 'WAN hacia RECEPTOR2-CPE' }),
+            ifc('bridge1', '192.168.88.1', 24, null, { comment: 'LAN + Wi-Fi 2.4GHz' }),
+          ],
+          staticRoutes: [sr('0.0.0.0/0', '192.168.50.1', 1, { keep: true, comment: 'Gateway RECEPTOR2-CPE' })],
+          nat: { outIface: 'ether1' },
+        };
+      }
+      if (d.id === 'pc_local') {
+        return host('pc_local', 'PC-Local', 'pc', d.x, d.y, '192.168.88.10', '192.168.88.1');
+      }
+      if (d.id === 'mov_local') {
+        return host('mov_local', 'Movil-Local', 'phone', d.x, d.y, '192.168.88.20', '192.168.88.1', 'wlan0');
+      }
+      return d;
+    });
+  } else if (cpeL3 && id === 'topo-m4-ptmp-vlan') {
+    // En 4.2 PtMP + VLANs: RECEPTOR2-CPE pasa a mode=station L3 sin bridge, interrumpiendo las VLANs 10 y 20 hacia ROUTER_LOCAL
+    rawDevices = sc.devices.map((d) => {
+      if (d.id === 'cpe1') {
+        return {
+          ...d,
+          bridge: null,
+          ifaces: [
+            ifc('wlan1', '10.0.0.5', 24, ['wlan1'], { comment: 'WAN RF (mode=station)' }),
+            ifc('ether1', '192.168.50.1', 24, ['ether1'], { comment: 'LAN L3 (corta trunk 802.1Q)' }),
+          ],
+          wireless: { wlan1: { ...d.wireless.wlan1, mode: 'station' } },
+          staticRoutes: [sr('0.0.0.0/0', '10.0.0.1', 1, { keep: true, comment: 'WAN RF' })],
+          nat: { outIface: 'wlan1' },
+        };
+      }
+      return d;
+    });
+  }
   const devs = {};
   const devices = rawDevices.map((d) => {
     const dd = {
@@ -986,6 +1383,9 @@ export function explain(phys, res, converging) {
       case 'hotspot':
         return `${pre}HotSpot en ${at}: el cliente no inició sesión en el portal; su tráfico hacia fuera queda bloqueado.`;
       case 'arp':
+        if (phys.opts?.cpeL3Mode && sc.id.endsWith('-vlan')) {
+          return `${pre}${at} no obtiene respuesta ARP de ${t.nh}: con el LDF 5 cliente en mode=station (Capa 3 sin station-bridge), se corta el tronco Capa 2 y las etiquetas 802.1Q (VLAN 10/20) no atraviesan el radioenlace salvo que uses station-bridge o un túnel EoIP/VLAN.`;
+        }
         return `${pre}${at} no obtiene respuesta ARP de ${t.nh}: aislado en Capa 2 (Default Forward desactivado o VLAN distinta).`;
       default:
         return `${pre}Fallo en ${at}.`;

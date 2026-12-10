@@ -61,7 +61,7 @@ function FallbackGlyph({ kind, model }) {
           <rect key={i} x={-38 + i * 9} y="-4" width="7" height="7" fill="#334155" />
         ))}
         <rect x="36" y="-4" width="6" height="7" fill="#0f766e" />
-        <text x="0" y="-7" textAnchor="middle" fill="#0f172a" fontSize="12" fontWeight="700">CRS109</text>
+        <text x="0" y="-7" textAnchor="middle" fill="#0f172a" fontSize="12" fontWeight="700">SWITCH</text>
       </g>
     );
   }
@@ -103,8 +103,17 @@ function linkLabel(sc, l) {
   const ends = [l.a, l.b];
   if (l.kind === 'trunk') {
     const sw = ends.map((e) => sc.devs[e.dev]).find((d) => d.bridge?.vlanFiltering);
-    const vids = sw?.bridge.tagged?.[ends.find((e) => e.dev === sw.id).port] || [];
-    return `802.1Q trunk · VLAN ${vids.join(',')}`;
+    let vids = sw ? sw.bridge.tagged?.[ends.find((e) => e.dev === sw.id).port] || [] : [];
+    if (!vids.length) {
+      for (const e of ends) {
+        const rvids = sc.devs[e.dev].ifaces.filter((x) => x.vlan && (x.ports || []).includes(e.port)).map((x) => x.vlan);
+        if (rvids.length) {
+          vids = rvids;
+          break;
+        }
+      }
+    }
+    return vids.length ? `802.1Q trunk · VLAN ${vids.join(',')}` : '802.1Q trunk';
   }
   let net = '';
   for (const e of ends) {
@@ -648,9 +657,19 @@ function DevicePanel({ dev, env, actions, onCommand, onClose, imgOk }) {
 // ---------------------------------------------------------------------------
 // Simulador principal
 // ---------------------------------------------------------------------------
-export default function TopologySimulator({ scenarioId, lessonId = '' }) {
+const M4_SCENARIOS = [
+  { id: 'topo-m4-ptp-sin-vlan', lessonId: 'm4-ptp-sin-vlan', label: '4.1 PtP sin VLAN' },
+  { id: 'topo-m4-ptp-vlan', lessonId: 'm4-ptp-vlan', label: '4.2 PtP + VLANs' },
+  { id: 'topo-m4-ptmp-sin-vlan', lessonId: 'm4-ptmp-sin-vlan', label: '4.3 PtMP sin VLAN' },
+  { id: 'topo-m4-ptmp-vlan', lessonId: 'm4-ptmp-vlan', label: '4.4 PtMP + VLANs' },
+];
+
+export default function TopologySimulator({ scenarioId, lessonId = '', onSelectLesson = null }) {
+  const [m4Override, setM4Override] = useState(null);
+  const activeScenarioId =
+    m4Override && String(scenarioId).startsWith('topo-m4-') ? m4Override : scenarioId;
   const [opts, setOpts] = useState(DEFAULT_OPTS);
-  const sc = getScenario(scenarioId, opts);
+  const sc = getScenario(activeScenarioId, opts);
   const initialProto = lessonId.includes('rip') ? 'rip' : lessonId.includes('ospf') ? 'ospf' : 'static';
   const [protocol, setProtocol] = useState(sc?.protocols.includes(initialProto) ? initialProto : 'static');
   const [linkUp, setLinkUp] = useState({});
@@ -661,9 +680,15 @@ export default function TopologySimulator({ scenarioId, lessonId = '' }) {
   const [pickMode, setPickMode] = useState(false);
   const [pickStep, setPickStep] = useState(0);
   const l3 = useMemo(() => (sc ? sc.devices.filter((d) => hasIp(d)) : []), [sc]);
-  const [pingSrc, setPingSrc] = useState(
-    () => (sc?.devs.cli_local ? 'cli_local' : l3.find((d) => d.kind !== 'cloud')?.id || '')
-  );
+  const defaultSrcFor = (scen) => {
+    if (!scen) return '';
+    if (scen.devs.pc_local) return 'pc_local';
+    if (scen.devs.pc1 && scen.id.startsWith('topo-m4-')) return 'pc1';
+    if (scen.devs.pc_v10) return 'pc_v10';
+    if (scen.devs.pc_lin) return 'pc_lin';
+    return scen.devices.find((d) => hasIp(d) && d.kind !== 'cloud')?.id || '';
+  };
+  const [pingSrc, setPingSrc] = useState(() => defaultSrcFor(sc));
   const [pingDst, setPingDst] = useState(() => (sc?.devs.inet ? 'inet' : l3.at(-1)?.id || ''));
   const [anim, setAnim] = useState(null);
   const [prog, setProg] = useState(0);
@@ -805,8 +830,51 @@ export default function TopologySimulator({ scenarioId, lessonId = '' }) {
   const cutCount = Object.values(linkUp).filter((v) => v === false).length;
   const selDev = selected ? sc.devs[selected] : null;
 
+  const switchM4Scenario = (item) => {
+    clearTimeout(timer.current);
+    if (onSelectLesson && item.lessonId) {
+      onSelectLesson(item.lessonId);
+      return;
+    }
+    const nextId = item.id;
+    const nextSc = getScenario(nextId, opts);
+    setM4Override(nextId);
+    setLinkUp({});
+    setRoutingUp({});
+    setConverging(null);
+    setSelected(null);
+    setResult(null);
+    setAnim(null);
+    if (nextSc) {
+      const nextL3 = nextSc.devices.filter((d) => hasIp(d));
+      setPingSrc(defaultSrcFor(nextSc));
+      setPingDst(nextSc.devs.inet ? 'inet' : nextL3.at(-1)?.id || '');
+    }
+  };
+
   return (
     <section className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-4 space-y-3">
+      {sc.id.startsWith('topo-m4-') && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+          <span className="text-xs font-medium text-violet-300">Subtopologías del Módulo 4 (Radioenlaces):</span>
+          <div className="flex flex-wrap gap-1.5">
+            {M4_SCENARIOS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => switchM4Scenario(item)}
+                className={`text-xs px-2.5 py-1 rounded-md border font-medium transition ${
+                  sc.id === item.id
+                    ? 'bg-violet-500/25 border-violet-400 text-violet-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="text-sm font-semibold text-white">Simulador: {sc.title}</h4>
@@ -864,7 +932,7 @@ export default function TopologySimulator({ scenarioId, lessonId = '' }) {
             Default Forward en OMNITIK (off = clientes aislados)
           </label>
         )}
-        {sc.id === 'topo-m4-ptmp' && (
+        {sc.id.startsWith('topo-m4-') && (
           <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
             <input
               type="checkbox"
@@ -876,7 +944,7 @@ export default function TopologySimulator({ scenarioId, lessonId = '' }) {
               }}
               className="accent-sky-400"
             />
-            Modo CPE sin station-bridge (Capa 3: mode=station + subred 192.168.50.0/24)
+            Modo CPE sin station-bridge (Capa 3: mode=station)
           </label>
         )}
       </div>

@@ -20,8 +20,8 @@ const MODULE_META = {
   3: {
     id: 3,
     code: 'M3',
-    short: 'VLAN 802.1Q y Switch',
-    title: 'Módulo 3 · VLAN IEEE 802.1Q, Trunking y Aislamiento',
+    short: 'VLAN 802.1Q (hAP lite)',
+    title: 'Módulo 3 · VLAN IEEE 802.1Q con Dos hAP lite TC (Bridge VLAN Filtering)',
     badgeCls: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60',
     pillActiveCls: 'bg-emerald-500/20 border-emerald-400 text-emerald-200',
   },
@@ -41,6 +41,14 @@ const MODULE_META = {
     badgeCls: 'bg-rose-950/80 text-rose-300 border-rose-700/60',
     pillActiveCls: 'bg-rose-500/20 border-rose-400 text-rose-200',
   },
+  6: {
+    id: 6,
+    code: 'M6',
+    short: 'Voz sobre IP (VoIP)',
+    title: 'Módulo 6 · Voz sobre IP (VoIP): VirtualBox, Linux/Issabel PBX y Softphones',
+    badgeCls: 'bg-cyan-950/80 text-cyan-300 border-cyan-700/60',
+    pillActiveCls: 'bg-cyan-500/20 border-cyan-400 text-cyan-200',
+  },
 };
 
 const QUICK_CHIPS = [
@@ -52,6 +60,7 @@ const QUICK_CHIPS = [
   'CCQ',
   'Fresnel',
   'limit-uptime',
+  'SIP 5060',
 ];
 
 const GLOSSARY_TERMS = [
@@ -388,7 +397,7 @@ const GLOSSARY_TERMS = [
   },
 
   // =========================================================================
-  // MÓDULO 3: VLAN 802.1Q y CRS109 / Switch
+  // MÓDULO 3: VLAN 802.1Q con Dos hAP lite TC (Trunk + Bridge VLAN Filtering)
   // =========================================================================
   {
     id: 'm3-8021q',
@@ -415,7 +424,7 @@ const GLOSSARY_TERMS = [
     es: 'Identificador de VLAN Nativa del Puerto de Entrada',
     definition:
       'Número de VLAN que el switch le estampa automáticamente al tráfico que ENTRA sin etiqueta (untagged) por un puerto de acceso (por ejemplo, PVID=1001 clasifica todo lo que envíe una PC conectada en ese puerto dentro de la VLAN 1001).',
-    where: 'WinBox: Bridge > Ports > doble clic en puerto > pestaña VLAN > PVID: 1001 | CLI: /interface bridge port add bridge=SWITCH interface=ether5 pvid=1001',
+    where: 'WinBox: Bridge > Ports > doble clic en puerto > pestaña VLAN > PVID: 1001 | CLI: /interface bridge port add bridge=SWITCH interface=ether2 pvid=1001',
   },
   {
     id: 'm3-tagged-untagged',
@@ -424,7 +433,7 @@ const GLOSSARY_TERMS = [
     es: 'Salida Etiquetada vs. Salida Desetiquetada',
     definition:
       'Define cómo SALE la trama por cada puerto del switch: en puertos Tagged la trama conserva su etiqueta 802.1Q (enlaces troncales e interfaz CPU del bridge si gestiona L3); en puertos Untagged el switch retira la etiqueta antes de entregarla a la PC o cliente Wi-Fi.',
-    where: 'WinBox: Bridge > pestaña VLANs > [+] (Tagged=ether1, Untagged=ether5,wlan1) | CLI: /interface bridge vlan add bridge=SWITCH vlan-ids=1001 tagged=ether1 untagged=ether5,wlan1',
+    where: 'WinBox: Bridge > pestaña VLANs > [+] (Tagged=ether1, Untagged=ether2,wlan1) | CLI: /interface bridge vlan add bridge=SWITCH vlan-ids=1001 tagged=ether1 untagged=ether2,wlan1',
   },
   {
     id: 'm3-router-on-a-stick',
@@ -456,11 +465,11 @@ const GLOSSARY_TERMS = [
   {
     id: 'm3-bridge-vs-switch-chip',
     moduleId: 3,
-    en: 'Bridge VLAN Filtering vs. Switch Chip (CRS1xx)',
-    es: 'Filtrado VLAN por Bridge (CPU) vs. Chip de Switch por Hardware',
+    en: 'Bridge VLAN Filtering (hAP lite TC Layer 2 Switch/AP)',
+    es: 'Filtrado 802.1Q Unificado en el Bridge (Puertos Ethernet + Wi-Fi VAP)',
     definition:
-      'En switches de la serie CRS1xx (como CRS109) y routers hAP lite, activar Bridge VLAN Filtering procesa las VLANs en la CPU principal (permite incluir interfaces Wi-Fi wlan1–3, pero consume CPU). El menú Switch (Ingress VLAN Translation + Egress VLAN Tag + VLAN) programa el ASIC en CRS1xx a velocidad de cable (wire-speed), pero solo abarca puertos Ethernet físicos.',
-    where: 'Método 1: Bridge > Bridge > VLAN Filtering=yes | Método 2 (CRS1xx): menú Switch > Port / Ingress VLAN Translation / Egress VLAN Tag / VLAN',
+      'Método estándar y moderno de RouterOS para convertir un segundo hAP lite TC (RB941-2nD-TC) en un switch/AP gestionable 802.1Q. En su procesador QCA9533 el filtrado por Bridge se ejecuta en CPU, lo cual permite agrupar en la misma tabla de VLANs tanto los puertos físicos (ether1 Trunk y ether2–4 Access) como las interfaces inalámbricas virtuales (wlan1–3).',
+    where: 'WinBox: Bridge > SWITCH > pestaña VLAN > marcar VLAN Filtering (siempre al final) | CLI: /interface bridge set SWITCH vlan-filtering=yes',
   },
   {
     id: 'm3-vap',
@@ -664,15 +673,6 @@ const GLOSSARY_TERMS = [
       'Herramienta nativa entre dos equipos RouterOS para medir el caudal máximo en Mbps (en recepción, transmisión o ambos, usando UDP o TCP). Nota importante: ejecutarlo desde el mismo router pequeño consume mucha CPU; vigile System > Resources para no confundir límite de CPU con límite de antena.',
     where: 'WinBox: Tools > Bandwidth Test (Test To, Protocol=udp/tcp, Direction) | CLI: /tool bandwidth-test 10.0.0.1 protocol=tcp direction=both',
   },
-  {
-    id: 'm4-voip-ftp',
-    moduleId: 4,
-    en: 'VoIP (SIP / RTP) & FTP Service Validation',
-    es: 'Validación con Telefonía IP (Issabel/Linphone) y Transferencia FTP',
-    definition:
-      'Pruebas reales de calidad de experiencia sobre el radioenlace: FTP evalúa el caudal TCP sostenido transfiriendo archivos grandes, mientras que VoIP (señalización SIP y audio en tiempo real RTP con central Issabel PBX y softphones Linphone) pone a prueba la baja latencia, pérdida cero y ausencia de jitter.',
-    where: 'Pruebas extremo a extremo entre abonados conectados detrás del Router Local y servidores en la red central',
-  },
 
   // =========================================================================
   // MÓDULO 5: HotSpot, Portal Cautivo y Automatización
@@ -812,6 +812,109 @@ const GLOSSARY_TERMS = [
       'Los routers MikroTik económicos (hAP lite, LDF 5, OmniTik) NO tienen pila interna de reloj en placa: al apagarse vuelven a 1970 o a su fecha de compilación. Activar SNTP Client junto a System > Clock (Time Zone) es indispensable para que los scripts de vencimiento de fichas HotSpot y los logs funcionen con hora real.',
     where: 'WinBox: System > SNTP Client (Enabled=yes, Primary/Secondary NTP) + System > Clock | CLI: /system ntp client set enabled=yes',
   },
+
+  // =========================================================================
+  // MÓDULO 6: Voz sobre IP (VoIP) con VirtualBox, Linux/Issabel y Softphones
+  // =========================================================================
+  {
+    id: 'm6-virtualbox-bridged',
+    moduleId: 6,
+    en: 'VirtualBox Bridged Adapter',
+    es: 'Adaptador de Red en Modo Puente (Bridged)',
+    definition:
+      'Modo de red del hipervisor VirtualBox que conecta la tarjeta virtual de Linux/Issabel directamente en Capa 2 a la tarjeta Ethernet física de la PC anfitriona. A diferencia de NAT (10.0.2.15), permite que la VM obtenga una IP real de la LAN del router MikroTik (192.168.10.10/24) y sea alcanzable desde laptops y celulares Wi-Fi.',
+    where: 'VirtualBox: Configuración > Red > Adaptador 1 > Conectado a: Adaptador Puente (Modo Promiscuo: Permitir todo)',
+  },
+  {
+    id: 'm6-nmtui-netplan',
+    moduleId: 6,
+    en: 'nmtui / netplan (Static IP Configuration)',
+    es: 'Herramientas de Configuración de IP Estática en Linux y Ubuntu',
+    definition:
+      'Utilidades de consola para fijar una dirección IP permanente (ej. 192.168.10.10/24) en la central telefónica para que nunca cambie al renovarse el DHCP: nmtui ofrece menús interactivos sobre NetworkManager (CentOS/Issabel), mientras que netplan aplica archivos YAML declarativos (/etc/netplan/*.yaml) en Ubuntu Server.',
+    where: 'Consola root Issabel/CentOS: nmtui y systemctl restart network | Ubuntu: sudo nano /etc/netplan/01-voip.yaml y sudo netplan apply',
+  },
+  {
+    id: 'm6-issabel-asterisk',
+    moduleId: 6,
+    en: 'Issabel PBX (Asterisk Engine)',
+    es: 'Central Telefónica IP Issabel basada en Motor Asterisk',
+    definition:
+      'Distribución Linux de comunicaciones unificadas que integra el motor de conmutación telefónica Asterisk con base de datos MariaDB y un panel web HTTPS para gestionar extensiones SIP, buzones de voz, grabación de llamadas y colas sin editar archivos de texto manualmente.',
+    where: 'Panel Web: https://192.168.10.10 (System > Dashboard > Processes Status) | CLI Linux: systemctl status asterisk y asterisk -rvvv',
+  },
+  {
+    id: 'm6-sip-5060',
+    moduleId: 6,
+    en: 'SIP (Session Initiation Protocol · UDP/TCP 5060)',
+    es: 'Protocolo de Iniciación de Sesiones (Puerto 5060)',
+    definition:
+      'Protocolo de señalización encargado de registrar los teléfonos en la central (REGISTER), iniciar el timbrado de una llamada (INVITE), negociar parámetros SDP (200 OK / ACK) y colgar (BYE). Importante: SIP solo establece y controla la llamada; no transporta la voz.',
+    where: 'Issabel / Linphone: Puerto estándar UDP 5060 (5061 para TLS) | MikroTik: IP > Firewall > Service Ports (desactivar sip ALG)',
+  },
+  {
+    id: 'm6-rtp-ports',
+    moduleId: 6,
+    en: 'RTP (Real-time Transport Protocol · UDP 10000–20000)',
+    es: 'Protocolo de Transporte de Audio y Video en Tiempo Real',
+    definition:
+      'Protocolo que transporta los paquetes reales de voz y video digitalizados sobre UDP una vez que SIP estableció la llamada. En Asterisk/Issabel utiliza por defecto el rango de puertos dinámicos UDP 10000 al 20000.',
+    where: 'CLI Asterisk: asterisk -rx "rtp show settings" | Firewall Linux: ufw allow 10000:20000/udp | WinBox: Tools > Torch',
+  },
+  {
+    id: 'm6-sip-extension-secret',
+    moduleId: 6,
+    en: 'SIP Extension & Secret',
+    es: 'Número de Interno Telefónico y Contraseña de Autenticación SIP',
+    definition:
+      'User Extension es el número interno marcable dentro de la central (ej. 100 laptop, 101 celular, 102 celular2), mientras que secret es la clave compartida con la que el softphone responde al desafío criptográfico de Asterisk para autorizar su registro.',
+    where: 'Issabel Web: PBX > PBX Configuration > Basic > Extensions > Generic SIP Device (User Extension, Display Name, secret) + Apply Config',
+  },
+  {
+    id: 'm6-dtmf-rfc2833',
+    moduleId: 6,
+    en: 'DTMF Mode (RFC 2833)',
+    es: 'Envío de Tonos de Teclado Numérico fuera de Banda de Audio',
+    definition:
+      'Estándar que transmite los dígitos pulsados durante una llamada activa (por ejemplo "marque 1 para soporte") como eventos especiales dentro del flujo RTP en lugar de sonido puro, evitando que la compresión de audio distorsione los tonos de menú IVR.',
+    where: 'Issabel Web: PBX > Extensions > Device Options > dtmfmode: rfc2833',
+  },
+  {
+    id: 'm6-codecs-voip',
+    moduleId: 6,
+    en: 'Códecs G.711 (ulaw / alaw), GSM & H.264',
+    es: 'Algoritmos de Codificación y Compresión de Voz y Video',
+    definition:
+      'Convierten el audio y video analógico en paquetes digitales: G.711 (ulaw y alaw, 64 kbps) entrega máxima fidelidad de voz en redes LAN; GSM (~13 kbps) ahorra ancho de banda en enlaces limitados; H.264 y VP8 habilitan videollamadas SIP entre softphones.',
+    where: 'Issabel Web: PBX > Tools > Asterisk SIP Settings (Audio Codecs: ulaw, alaw, gsm; Video Support: Enabled, h264, vp8)',
+  },
+  {
+    id: 'm6-one-way-audio-nat',
+    moduleId: 6,
+    en: 'One-Way Audio & SIP NAT',
+    es: 'Falla de Audio en un Solo Sentido y Traducción NAT en SIP/SDP',
+    definition:
+      'Ocurre cuando la llamada timbra y conecta por SIP (UDP 5060), pero uno o ambos usuarios no escuchan nada porque el mensaje SDP anunció una IP inalcanzable o un firewall bloquea los puertos RTP (UDP 10000–20000). Se corrige declarando Static IP, Local Networks y nat=yes en Issabel.',
+    where: 'Issabel Web: Asterisk SIP Settings (NAT=yes, Static IP=192.168.10.10, Local Networks=192.168.10.0/255.255.255.0) + nat=yes en cada extensión',
+  },
+  {
+    id: 'm6-softphone-linphone',
+    moduleId: 6,
+    en: 'Softphone (Linphone / MicroSIP)',
+    es: 'Teléfono IP por Software para Computadora y Smartphone',
+    definition:
+      'Aplicación cliente en PC (Windows/Linux) o móvil (Android/iOS) que emula un teléfono VoIP físico usando micrófono, parlantes y cámara del dispositivo para registrarse contra el dominio SIP de Issabel (192.168.10.10) sobre transporte UDP 5060.',
+    where: 'Linphone: Asistente > Usar una cuenta SIP (Usuario: 100/101, Dominio SIP: 192.168.10.10, Transporte: UDP) > botón USE y punto verde activo',
+  },
+  {
+    id: 'm6-ftp-voip-validation',
+    moduleId: 6,
+    en: 'FTP & VoIP Service Validation',
+    es: 'Validación de Servicios en Red: Caudal TCP (FTP) y Tiempo Real (VoIP)',
+    definition:
+      'Pruebas complementarias de calidad de experiencia sobre la red del laboratorio: mientras FTP mide el caudal TCP sostenido transfiriendo archivos grandes, las llamadas VoIP entre extensiones de Issabel PBX y Linphone validan baja latencia, ausencia de jitter y pérdida cero de paquetes UDP en tiempo real.',
+    where: 'Pruebas extremo a extremo en la LAN 192.168.10.0/24 (o a través de radioenlaces) vigilando asterisk -rx "sip show peers" y Tools > Torch',
+  },
 ];
 
 export default function LabGlossary({ moduleId = null, compact = false, onOpenModule = null }) {
@@ -836,13 +939,13 @@ export default function LabGlossary({ moduleId = null, compact = false, onOpenMo
   }, [effectiveMod, query]);
 
   const countsByModule = useMemo(() => {
-    const map = { all: GLOSSARY_TERMS.length, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const map = { all: GLOSSARY_TERMS.length, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
     for (const t of GLOSSARY_TERMS) map[t.moduleId] += 1;
     return map;
   }, []);
 
   // =========================================================================
-  // VISTA COMPACTA (Integrada dentro de cada lección del Módulo 1 al 5)
+  // VISTA COMPACTA (Integrada dentro de cada lección del Módulo 1 al 6)
   // =========================================================================
   if (compact) {
     const meta = MODULE_META[moduleId] || MODULE_META[1];
@@ -863,7 +966,7 @@ export default function LabGlossary({ moduleId = null, compact = false, onOpenMo
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Filtrar en ${meta.code} (ej. ${meta.id === 4 ? 'CCQ, station-bridge' : meta.id === 3 ? 'PVID, Trunk' : 'término o CLI'})...`}
+              placeholder={`Filtrar en ${meta.code} (ej. ${meta.id === 6 ? 'SIP, RTP, Bridged' : meta.id === 4 ? 'CCQ, station-bridge' : meta.id === 3 ? 'PVID, Trunk' : 'término o CLI'})...`}
               aria-label={`Filtrar términos del Módulo ${meta.id}`}
               className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
             />
@@ -921,7 +1024,7 @@ export default function LabGlossary({ moduleId = null, compact = false, onOpenMo
               Referencia Progresiva Desde Cero · Telecomunicaciones 2 (UMSS)
             </span>
             <h1 className="text-xl sm:text-2xl font-bold text-white">
-              Glosario Técnico Completo de los 5 Laboratorios MikroTik
+              Glosario Técnico Completo de los 6 Laboratorios (MikroTik &amp; VoIP)
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
               Diccionario práctico en inglés y español pensado para principiantes: explica qué significa cada concepto en la vida real y muestra exactamente en qué menú de WinBox o comando RouterOS CLI se configura.
@@ -1029,7 +1132,7 @@ export default function LabGlossary({ moduleId = null, compact = false, onOpenMo
           </button>
         </section>
       ) : (
-        [1, 2, 3, 4, 5].map((modNum) => {
+        [1, 2, 3, 4, 5, 6].map((modNum) => {
           const items = filteredTerms.filter((t) => t.moduleId === modNum);
           if (items.length === 0) return null;
           const meta = MODULE_META[modNum];
